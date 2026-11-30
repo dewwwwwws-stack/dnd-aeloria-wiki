@@ -1,8 +1,8 @@
-# 5e.tools sync — 2026-11-23
+# 5e.tools sync — 2026-11-30
 
 **0 magic items, 0 gear, 0 valuables, 0 mounts/vehicles, 0 weapons, 0 armour** on top of the sheet as last built.
 
-From: 5etools-src c286d15 2026-11-19, homebrew bfa8996 2026-11-23, unearthed-arcana 7c93aee 2026-11-05
+From: 5etools-src 2512db7 2026-11-23, homebrew 7d87b00 2026-11-29, unearthed-arcana 7c93aee 2026-11-05
 
 ## What changed
 
@@ -10,11 +10,11 @@ Nothing new since the last sync.
 
 ## Bestiary
 
-5,384 creatures from 149 books. Changed books: WoW
+5,384 creatures from 149 books. Changed books: ICC, IDRotF, PL
 
 ## Homebrew
 
-1,567 homebrew books are listed on Vault > Sources (names and what each has, no contents). Contents are stored for the 24 you approved: Bnd, BndD, BndD-2605, BndD-2606, BndD-2607, BndD-2608, BndD-2609, BndD-2610, BndD-2611, BndMBG3, BndMDL, BndMEE, BndMUD, CBT, DoDk, Homebrew, MoDk, OSW:HAP, TDCSR, TGS1'24, TGS2, TGS3, TGS4, TGS5.
+1,570 homebrew books are listed on Vault > Sources (names and what each has, no contents). Contents are stored for the 24 you approved: Bnd, BndD, BndD-2605, BndD-2606, BndD-2607, BndD-2608, BndD-2609, BndD-2610, BndD-2611, BndMBG3, BndMDL, BndMEE, BndMUD, CBT, DoDk, Homebrew, MoDk, OSW:HAP, TDCSR, TGS1'24, TGS2, TGS3, TGS4, TGS5.
 
 ## New for the sheet
 
@@ -24,7 +24,9 @@ Check them in Vault > New from 5e.tools: each shows what was wired automatically
 
 ## 5e.tools library (DM only)
 
-13,426 entries: Spells 1,309, Psionics 52, Classes 82, Subclasses 747, Species 242, Subspecies 142, Backgrounds 227, Feats 649, Class options 557, Other options 47, Magic & special items 4,799, Basic gear & weapons 388, Item templates 414, Item groups 155, Weapon masteries 42, Item properties 1, Vehicles 46, Vehicle upgrades 31, Actions 101, Conditions 95, Diseases 29, Statuses 5, Rules & variant rules 459, Skills 36, Senses 20, Languages 235, Deities 593, Cults 40, Boons 20, Rewards & blessings 318, Bastion facilities 70, Recipes 316, Tables 199, Decks 35, Cards 765, Objects 38, Traps 49, Hazards 73.
+13,434 entries: Spells 1,309, Psionics 52, Classes 82, Subclasses 747, Species 242, Subspecies 142, Backgrounds 227, Feats 649, Class options 557, Other options 47, Magic & special items 4,799, Basic gear & weapons 388, Item templates 414, Item groups 155, Weapon masteries 42, Item properties 1, Vehicles 46, Vehicle upgrades 31, Actions 101, Conditions 95, Diseases 29, Statuses 5, Rules & variant rules 459, Skills 36, Senses 20, Languages 235, Deities 593, Cults 40, Boons 20, Rewards & blessings 318, Bastion facilities 70, Recipes 316, Tables 199, Decks 35, Cards 765, Objects 38, Traps 49, Hazards 81.
+
+Change since last sync: Hazards +8
 
 2 entries could not be built (mostly homebrew that copies from a book that is not loaded).
 
