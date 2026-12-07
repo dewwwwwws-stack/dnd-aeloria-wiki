@@ -13432,11 +13432,11 @@ body.preview-readonly #mi-detail-edit-row * {
 // CRYPTO
 // ═══════════════════════════════════════════════════════════
 
-const _ENC = {
-  key: '00f1ac48ea48e935016e5e62baa91170b8cdc03bd1d191a1c3f2873acb93626b',
-  iv:  'd1cb9030bfdd250428776c9b61ab82e5',
-  ct:  'adbf8cc822a5796d3d15389065f13a4dd89474ca11467dee09a0212fe907ebd00f0a595552fb9bf1253a9113b698d7515cc8a967738f635dd4b72f6d097cf46e9b3b8e07105c6ed1fd57012814a170f5a56819e313078a531dfeb20db6aeea94'
-};
+// The GitHub token is stored encrypted with the group passphrase (PBKDF2 + AES-GCM).
+// The passphrase is not in this file: each device is asked for it once and remembers it.
+// To put a new token in, open encrypt-token.html and choose this file.
+const _ENC = { v: 2, it: 0, salt: '', iv: '', ct: '' };
+const _PAT_PASS_KEY = 'aeloria_pat_passphrase';
 
 function hexToBytes(hex) {
   const arr = new Uint8Array(hex.length / 2);
@@ -13445,13 +13445,46 @@ function hexToBytes(hex) {
   return arr;
 }
 
-async function decryptPAT() {
-  const keyBytes  = hexToBytes(_ENC.key);
-  const iv        = hexToBytes(_ENC.iv);
-  const ct        = hexToBytes(_ENC.ct);
-  const cryptoKey = await crypto.subtle.importKey('raw', keyBytes, { name: 'AES-CBC' }, false, ['decrypt']);
-  const plain     = await crypto.subtle.decrypt({ name: 'AES-CBC', iv }, cryptoKey, ct);
+async function _patDecryptWith(pass) {
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pass), 'PBKDF2', false, ['deriveKey']);
+  const key  = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt: hexToBytes(_ENC.salt), iterations: _ENC.it, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+  const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: hexToBytes(_ENC.iv) }, key, hexToBytes(_ENC.ct));
   return new TextDecoder().decode(plain);
+}
+
+// a small box asking for the group passphrase; resolves to the text, or null if cancelled
+function _askPatPass(wrong) {
+  return new Promise(resolve => {
+    const o = document.createElement('div');
+    o.style.cssText = 'position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;font-family:var(--font-ui,system-ui)';
+    o.innerHTML = `<form style="background:var(--bg2,#1d1d22);color:var(--text,#ddd);border:1px solid var(--border,#444);border-radius:10px;padding:18px 20px;width:min(360px,90vw);box-shadow:0 10px 40px rgba(0,0,0,.5)">
+      <div style="font-weight:600;font-size:15px;margin-bottom:6px">Group passphrase</div>
+      <div style="font-size:12.5px;opacity:.8;margin-bottom:10px;line-height:1.45">${wrong ? '<span style="color:#e57373">That passphrase didn\'t work. Try again.</span><br>' : ''}Ask your DM for the passphrase. This device remembers it after the first time.</div>
+      <input type="password" autocomplete="current-password" style="width:100%;box-sizing:border-box;padding:8px;border-radius:6px;border:1px solid var(--border,#555);background:var(--bg3,#111);color:inherit">
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button type="button" data-x style="padding:6px 12px">Cancel</button><button type="submit" style="padding:6px 12px">Unlock</button></div></form>`;
+    const f = o.querySelector('form'), inp = o.querySelector('input');
+    const done = v => { o.remove(); resolve(v); };
+    f.onsubmit = ev => { ev.preventDefault(); if (inp.value) done(inp.value); };
+    o.querySelector('[data-x]').onclick = () => done(null);
+    document.body.appendChild(o); setTimeout(() => inp.focus(), 0);
+  });
+}
+
+async function decryptPAT() {
+  if (!_ENC.ct) throw new Error('This file has no GitHub token yet: open encrypt-token.html to add one.');
+  let pass = null; try { pass = localStorage.getItem(_PAT_PASS_KEY); } catch (e) {}
+  let wrong = false;
+  for (;;) {
+    if (!pass) { pass = await _askPatPass(wrong); if (!pass) throw new Error('The group passphrase is needed to load and save characters.'); }
+    try {
+      const pat = await _patDecryptWith(pass);
+      try { localStorage.setItem(_PAT_PASS_KEY, pass); } catch (e) {}
+      return pat;
+    } catch (e) {
+      try { localStorage.removeItem(_PAT_PASS_KEY); } catch (x) {}
+      pass = null; wrong = true;
+    }
+  }
 }
 
 async function hashPIN(pin) {
@@ -13472,8 +13505,9 @@ const GH = {
   _pat:  null,
 
   async pat() {
-    if (!this._pat) this._pat = await decryptPAT();
-    return this._pat;
+    if (this._pat) return this._pat;
+    if (!this._patP) this._patP = decryptPAT().then(p => (this._pat = p), e => { this._patP = null; throw e; });
+    return this._patP;
   },
 
   async req(method, endpoint, body) {
@@ -81100,7 +81134,7 @@ html.m-ui #dr-log{left:0;right:0;top:0;bottom:0;width:auto;border-radius:0;z-ind
     const critTxt = critText(r), fol = follow(r).filter(f => !f.done).map(f => `<button type="button" data-fol="${f.k}" class="${f.hot ? 'hot' : ''}">${esc(f.t)}</button>`).join('');
     c.className = r.crit === 'success' ? 'crit-s' : r.crit === 'fail' ? 'crit-f' : '';
     c.innerHTML = `<div class="l">${esc(r.label)}${r.adv ? ' \u00b7 ' + (r.adv === 'adv' ? 'Advantage' : 'Disadvantage') : ''}</div><div class="t">${r.total}</div><div class="d">${esc(r.expr)} \u00b7 ${fmtDetail(r, true)}</div>
-      ${r.tableHit ? `<div class="dr-note dr-tblres">${esc('\u2192 ' + r.tableHit)}</div>` : ''}
+      ${r.tableHit ? `<div class="dr-note dr-tblres">${esc('\u2192 ' + r.tableHit)}</div>` : ''}${r.elvenNote ? `<div class="dr-note">${esc(r.elvenNote)}</div>` : ''}
       ${critTxt ? `<div class="dr-crit ${r.crit === 'success' ? 's' : 'f'}" style="margin-top:6px">${critTxt}</div>` : ''}${unthrown(r) ? `<div class="d">${unthrown(r)} more dice not thrown — all are in the total</div>` : ''}${fol ? `<div class="dr-fol">${fol}</div>` : ''}
       <div class="x">Tap to dismiss \u00b7 <button type="button" data-act="openroller" style="border:0;background:none;color:var(--accent);font:inherit;cursor:pointer;padding:0">Open the roller</button></div>`;
     c.hidden = false; clearTimeout(cardT);
@@ -81133,6 +81167,7 @@ html.m-ui #dr-log{left:0;right:0;top:0;bottom:0;width:auto;border-radius:0;z-ind
         ${in3d ? `<div class="dr-tray3d-slot"></div>${unthrown(r) ? `<div class="dr-det">${unthrown(r)} more dice not thrown \u2014 all are in the total</div>` : ''}` : `<div class="dr-tray ${S.anim}">${tray}${more}</div>`}
         <div class="dr-tot"><b>${r.pending ? '\u2026' : r.total}</b><span class="dr-det">${r.pending ? 'Rolling\u2026' : esc(r.expr) + ' \u00b7 ' + fmtDetail(r, true)}</span></div>
         ${critTxt ? `<div class="dr-crit ${r.crit === 'success' ? 's' : 'f'}">${critTxt}</div>` : ''}
+        ${!r.pending && r.elvenNote ? `<div class="dr-note">${esc(r.elvenNote)}</div>` : ''}
         ${!r.pending && r.minned ? `<div class="dr-note">Reliable Talent: the d20 (${r.natural}) counts as ${r.min}.</div>` : ''}
         ${r.opt?.note && !(r.tableHit && r.pending) ? `<div class="dr-note${r.tableHit ? ' dr-tblres' : ''}">${esc(r.opt.note)}</div>` : ''}
         ${fol ? `<div class="dr-fol">${fol}</div>` : ''}
@@ -81181,8 +81216,35 @@ html.m-ui #dr-log{left:0;right:0;top:0;bottom:0;width:auto;border-radius:0;z-ind
         out.push({ k: 'crit', t: 'Crit damage', hot: r.crit === 'success' });
       }
       if (r.opt?.guidance) out.push(r.guided ? { t: 'Guidance added', done: true } : { k: 'guide', t: '+1d4 Guidance' });
+      if (elvenOk(r)) out.push(r.elven ? { t: 'Elven Accuracy used', done: true } : { k: 'elven', t: 'Elven Accuracy: reroll the lower d20' });
     } else if (!r.twice && !r.tableHit) out.push({ k: 'twice', t: 'Roll twice, keep higher' });
     return out;
+  }
+  // Elven Accuracy: with Advantage on an attack roll (Dex, Int, Wis or Cha), reroll one of the d20s once.
+  // Offered on attack rolls and on plain d20 rolls from the roller, not on checks and saves.
+  function hasElvenAccuracy() { try { return !onDmPage() && !!CC() && typeof _qpHasFeat === 'function' && _qpHasFeat('Elven Accuracy'); } catch (e) { return false; } }
+  function elvenOk(r) {
+    if (!r || !r.test || r.pending || r.adv !== 'adv' || !hasElvenAccuracy()) return false;
+    if (!(r.kind === 'attack' || r.kind === 'other' || r.label === r.base)) return false;
+    return r.dice.filter(d => d.die === 20 && d.term < 99).length >= 2;
+  }
+  function elvenReroll(r) {
+    const d20s = r.dice.filter(d => d.die === 20 && d.term < 99 && !d.elvenOld);
+    if (d20s.length < 2) return;
+    const lo = d20s.reduce((a, b) => (b.v < a.v ? b : a)), hi = d20s.find(d => d !== lo) || d20s[0];
+    const oldKept = d20s.find(d => d.kept) || hi;
+    const v3 = rnd(20);
+    const nd = { v: v3, die: 20, kept: v3 > hi.v, term: lo.term, neg: false, elvenNew: true };
+    const dice = r.dice.map(x => x === lo ? Object.assign({}, x, { kept: false, elvenOld: true }) : x === hi ? Object.assign({}, x, { kept: !(v3 > hi.v) }) : x);
+    dice.splice(r.dice.indexOf(lo) + 1, 0, nd);
+    const kept = Math.max(hi.v, v3);
+    let counts = kept, minned = false;
+    if (r.min && kept < r.min) { counts = r.min; minned = true; }
+    const keptDie = dice.find(x => x.die === 20 && x.kept && x.term < 99); if (keptDie) { if (minned) keptDie.counts = r.min; else delete keptDie.counts; }
+    const total = r.total - (oldKept.counts ?? oldKept.v) + counts;
+    const crit = minned ? null : kept >= (r.kind === 'attack' ? r.critMin : 20) ? 'success' : kept === 1 ? 'fail' : null;
+    finish(Object.assign({}, r, { id: uuid(), dice, total, natural: kept, minned, crit, elven: true, elvenNote: `Elven Accuracy: rerolled the ${lo.v} and got ${v3}.`,
+      label: r.label + ' + Elven Accuracy', expr: r.expr.replace(/^2d20kh1/, '3d20 (Elven Accuracy)'), at: Date.now() }), true);
   }
   function panelClick(e) {
     const b = e.target.closest('button'); if (!b) return;
@@ -81236,6 +81298,7 @@ html.m-ui #dr-log{left:0;right:0;top:0;bottom:0;width:auto;border-radius:0;z-ind
       finish(Object.assign({}, r, { id: uuid(), dice, total, natural, minned, crit, adv: k === 'addAdv' ? 'adv' : 'dis', twiceD20: true, at: Date.now(), expr: r.expr.replace(/^1d20/, '2d20' + (k === 'addAdv' ? 'kh1' : 'kl1')) }), true);
       return;
     }
+    if (k === 'elven') { if (!r.elven) elvenReroll(r); return; }
     if (k === 'guide') {
       if (r.guided) return;
       const x = runRoll('1d4');
@@ -102980,6 +103043,34 @@ function _w5Class(e) {
 (function () { const st = document.createElement('style'); st.textContent = `
 .w5-asi{margin-top:10px;padding:8px 10px;border:1px solid var(--border);border-radius:var(--radius);background:var(--bg3);font-size:12.5px;color:var(--text2)}
 .w5-asi b{color:var(--text-hi)} .w5-note{font-size:11.5px;color:var(--text3);margin-top:4px;line-height:1.45}`; document.head.appendChild(st); })();
+
+// ── damaging cantrips the attack table doesn't list (Wrath, Arcane Pulse, Sapping Sting, new 5e.tools ones) ──
+// Main Sheet > Attacks only shows cantrips found in CANTRIP_DAMAGE; this reads the rest from their text.
+const _W5_ABK = { strength: 'str', dexterity: 'dex', constitution: 'con', intelligence: 'int', wisdom: 'wis', charisma: 'cha' };
+const _w5CantripSeen = new Set();
+function _w5CantripFromText(s) {
+  const t = String(s.descFull || s.desc || '');
+  const dm = /(\d+)d(\d+) (\w+) damage/i.exec(t); if (!dm) return null;
+  let atkType = null, saveAbility;
+  if (/melee spell attack/i.test(t)) atkType = 'melee';
+  else if (/spell attack/i.test(t)) atkType = 'spell';
+  else { const sv = /(Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma) saving throw/i.exec(t); if (sv) { atkType = 'save'; saveAbility = _W5_ABK[sv[1].toLowerCase()]; } }
+  if (!atkType) return null;   // damage that rides on something else (e.g. a mark), not an attack of its own
+  const n = +dm[1], up = /increases by (\d+)d\d+/i.exec(t);
+  const tiers = [...t.matchAll(/\((\d+)d\d+\)/g)].map(m => +m[1]);
+  const count = tiers.length >= 3 ? [n, tiers[0], tiers[1], tiers[2]] : up ? [n, n + +up[1], n + 2 * +up[1], n + 3 * +up[1]] : [n, n, n, n];
+  return Object.assign({ die: 'd' + dm[2], count, type: dm[3].charAt(0).toUpperCase() + dm[3].slice(1).toLowerCase(), atkType, _fromText: true }, saveAbility ? { saveAbility } : {});
+}
+function _w5FillCantrips() {
+  if (typeof CANTRIP_DAMAGE === 'undefined' || typeof PHB_SPELL_LIST === 'undefined') return;
+  PHB_SPELL_LIST.forEach(s => {
+    if (s.level !== 0 || CANTRIP_DAMAGE[s.key] || _w5CantripSeen.has(s.key)) return;
+    _w5CantripSeen.add(s.key);
+    try { const d = _w5CantripFromText(s); if (d) CANTRIP_DAMAGE[s.key] = d; } catch (x) {}
+  });
+}
+{ const _rap = renderAttacksPanel; renderAttacksPanel = function () { try { _w5FillCantrips(); } catch (x) {} return _rap.apply(this, arguments); };
+  window.renderAttacksPanel = renderAttacksPanel; }
 </script>
 </body>
 </html>
