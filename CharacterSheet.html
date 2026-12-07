@@ -31770,7 +31770,7 @@ function getToolAbility(name) {
 // trustworthy; removed rather than show a maybe-wrong ADV badge.
 function computeToolModifier(name, isProficient) {
   const abilKey = getToolAbility(name);
-  const pb = profBonus(typeof getLevel === 'function' ? getLevel() : 1);
+  const pb = getProf();
   const abilities = typeof getAbilities === 'function' ? getAbilities() : { str:10,dex:10,con:10,int:10,wis:10,cha:10 };
   const exPen = typeof exhaustionD20Penalty === 'function' ? exhaustionD20Penalty() : 0;
   const drunkPen = (typeof getDrunkennessSkillPenalty === 'function' && abilKey) ? getDrunkennessSkillPenalty('tool_check', abilKey) : 0;
@@ -31988,7 +31988,7 @@ function renderToolLanguageProfsBlock() {
   if (!currentChar.customLanguages) currentChar.customLanguages = [];
   applyClassLanguageGrants();
 
-  const pb = profBonus(typeof getLevel === 'function' ? getLevel() : 1);
+  const pb = getProf();
 
   const toolBlock = document.getElementById('tool-profs-block');
   if (toolBlock) {
@@ -69409,7 +69409,7 @@ function renderWildShapeCard(b, maxCR, showKnownCheckbox = true) {
       <span style="font-family:var(--font-ui);font-size:8px;color:var(--text3);white-space:nowrap;margin-left:4px">${b.size} · CR ${crDisplay}</span>
     </div>
     <div style="font-family:var(--font-ui);font-size:8px;color:var(--text3);margin-bottom:6px;line-height:1.4">
-      AC ${b.ac} · HP ${b.hp} · ${b.speed}${b.senses ? '<br>'+b.senses : ''}
+      AC ${b.ac} · HP ${b.hp} · ${typeof cmSpeedHTML === 'function' ? cmSpeedHTML(b.speed) : b.speed}${b.senses ? '<br>'+b.senses : ''}
     </div>
 
     <!-- Ability Scores -->
@@ -70469,7 +70469,16 @@ function pdfLayoutSpells(F, D, use) {
   const LV = ['CANTRIPS', '1ST LEVEL', '2ND LEVEL', '3RD LEVEL', '4TH LEVEL', '5TH LEVEL', '6TH LEVEL', '7TH LEVEL', '8TH LEVEL', '9TH LEVEL'];
   // build the item stream
   const items = [];
-  D.spellGroups.forEach(g => {
+  // one list: spells from a species, feat, item or invocation go in with the class's own,
+  // marked with where they come from (only a second spellcasting class gets a list of its own)
+  const _groups = (() => {
+    const cls = D.spellGroups.filter(g => g.cls !== '_other'), oth = D.spellGroups.find(g => g.cls === '_other');
+    if (!cls.length || !oth) return D.spellGroups;
+    const have = new Set(cls.flatMap(g => g.rows.map(r => r.key)));
+    const extra = oth.rows.filter(r => !have.has(r.key)).map(r => Object.assign({}, r, { desc: (r.via ? `[${r.via}] ` : '') + (r.desc || '') }));
+    return [Object.assign({}, cls[0], { rows: cls[0].rows.concat(extra) }), ...cls.slice(1)];
+  })();
+  _groups.forEach(g => {
     items.push({ t: 'head', g });
     const byLv = {};
     g.rows.forEach(r => (byLv[r.level] = byLv[r.level] || []).push(r));
@@ -70700,8 +70709,8 @@ function pdfFillWildModels(F, D, use, longText, forms, W) {
     const pre = `TPL.WSfront.${pg}.Wildshape.${slot}.`, S = (n, v, o) => F.setText(pre + n, v, o);
     const sub = _pdfSplitSub(m.sub);
     S('Size', sub.size); S('MonsterType', `${sub.type || 'Beast'} (${m.name})`); S('CR', m.cr || (m.tag === 'Titan Form' ? 'Titan' : ''));
-    S('AC', m.ac + (m.acNote ? '*' : '')); S('HP Max', 'yours'); S('HP Temp', m.hp && m.hp.temp ? String(m.hp.temp).replace(/^\+/, '') : ''); S('HP Current', '');
-    S('Speed', String(m.speed || '').replace(/,\s*/g, '\n'), { maxSize: 8 }); S('Proficiency Bonus', _pdfSign(pb)); S('Initiative Bonus', m.init);
+    S('AC', m.ac); S('HP Max', 'yours'); S('HP Temp', m.hp && m.hp.temp ? String(m.hp.temp).replace(/^\+/, '') : ''); S('HP Current', '');
+    S('Speed', String(m.speed || '').replace(/^(\d+\s*ft\.?)/, m.speedBoost ? '$1*' : '$1').replace(/,\s*/g, '\n'), { maxSize: 8 }); S('Proficiency Bonus', _pdfSign(pb)); S('Initiative Bonus', m.init);
     const mods = {};
     m.abil.forEach((a, x) => { const n = A3[x]; if (!n) return; mods[AK[x]] = parseInt(String(a.mod).replace('\u2212', '-'), 10) || 0;
       S(`Ability.${n}.Score`, a.score); S(`Ability.${n}.Mod`, a.mod); S(`Ability.${n}.ST.Mod`, a.save || a.mod); if (a.saveProf) F.check(pre + `Ability.${n}.ST.Prof`); });
@@ -70715,18 +70724,17 @@ function pdfFillWildModels(F, D, use, longText, forms, W) {
       S(p + 'Weapon', a.name); S(p + 'Range', a.range); S(p + 'To Hit', a.bonus); S(p + 'Damage', a.dmg || '-'); S(p + 'Damage Type', a.type); S(p + 'Description', a.notes); });
     const shown = new Set(m.attacks.slice(0, 2).map(a => a.entry));
     const prop = k => (m.props.find(p => new RegExp('^' + k, 'i').test(p[0])) || [])[1] || '';
-    const tr = [prop('Senses') ? 'Senses: ' + prop('Senses') : '', m.acNote ? '*AC: ' + m.acNote : '',
+    const tr = [m.speedBoost ? '*Speed includes ' + m.speedBoost : '', prop('Senses') ? 'Senses: ' + prop('Senses') : '', m.acNote ? 'AC: ' + m.acNote : '',
       ...m.sections.flatMap(x => x.entries.filter(e => !shown.has(e)).map(e => (/^(traits?|actions?)$/i.test(x.h) ? '' : x.h + ' - ') + (e.name ? e.name + '. ' : '') + e.text))].filter(Boolean).join('\n');
-    const rest = S('Traits', tr); if (rest) longText.push([`${m.tag}: ${m.name} (cont.)`, rest]);
+    const rest = S('Traits', tr, { sizes: [7.5, 7, 6.5, 6, 5.5] }); if (rest) longText.push([`${m.tag}: ${m.name} (cont.)`, rest]);
   });
   for (let pg = 1; pg <= Math.min(2, Math.ceil(forms.length / 4)); pg++) {
     if (W) {
       F.setText(`TPL.WSfront.${pg}.Wildshapes.Info.Uses`, `${W.left} / ${W.max} uses`);
-      F.setText(`TPL.WSfront.${pg}.Wildshapes.Info.Limitations`, `Max CR ${W.maxCR} \u00b7 +${W.temp} temp HP`);
+      F.setText(`TPL.WSfront.${pg}.Wildshapes.Info.Limitations`, `Max CR ${typeof _cmCRText === 'function' ? _cmCRText(W.maxCR) : W.maxCR} \u00b7 +${W.temp} temp HP`);
     }
     F.setText(`TPL.WSfront.${pg}.AdvLog.PC Name`, D.identity.name);
   }
-  if (W && W.rules) longText.push(['Wild Shape rules', W.rules.map(r => '- ' + String(r).replace(/<[^>]+>/g, '')).join('\n')]);
 }
 
 // ═══════════════════ EMBEDDED CHARACTER DATA ═══════════════════
@@ -72997,7 +73005,8 @@ function _qppCard(id) {
     }
     const dims = [...(nm?.querySelectorAll(':scope > .qp-dim') || [])].map(d => d.textContent.trim());
     const meta = dims.join(' ').replace(/^\d+\/\d+\s*\u00b7?\s*/, '').replace(/\d+\/\d+\s*\u00b7\s*/, '').trim();
-    return { name: label, meta, text: _qppText(it.querySelector('.qp-text')), uses };
+    const spk = ((it.querySelector('[onclick*="openSpellDetailModal"]')?.getAttribute('onclick') || '').match(/openSpellDetailModal\('([^']*)'/) || [])[1] || '';
+    return { name: label, meta, text: _qppText(it.querySelector('.qp-text')), uses, key: spk };
   };
   card.querySelectorAll('.qp-item').forEach(it => {
     if (it.closest('.qp-spellsec')) return;
@@ -73116,8 +73125,16 @@ async function exportQuickPlayPdf(opts) {
       tf.addToPage(page, { x, y: yy, width: ww, height: hh, borderColor: GREY, borderWidth: .5, backgroundColor: WHITE, textColor: FIELD_INK, font: F });
       tf.setFontSize(size);
     };
-    const section = (title, sub) => {
-      ensure(40);
+    // links from a spell's name to its full description at the back
+    const LINKS = [], DEST = {};
+    const linkSpell = (key, name, x, yy, size) => { const k = key || ((PHB_SPELL_LIST.find(p => p.name === name) || {}).key); if (k) LINKS.push({ page, x, y: yy - 2, w: w(name, size, B), h: size + 3, key: k }); };
+    // keep a block on one page: if it would fit on a fresh page but not in the room left, start a new page
+    const FULL = () => H - 2 * M - 24;
+    const keep = h => { if (h <= FULL()) ensure(h); else ensure(Math.min(h, 90)); };
+    const hParas = (t, width, size = 7.3) => String(t || '').split(/\n+/).map(p => p.trim()).filter(Boolean).reduce((n, p) => n + wrap(p, size, width).length * size * 1.25 + 1.5, 0);
+    const hRich = (name, body, width, size = 7.3) => wrap((name ? name + '. ' : '') + body, size, width).length * size * 1.27;
+    const section = (title, sub, next) => {
+      ensure(16 + (next ? Math.min(next, FULL() - 16) : 24));
       text(M, y, title.toUpperCase(), 10, B, ACC);
       if (sub) textR(W - M, y, sub, 7, F, GREY);
       line(M, y - 4, W - M, y - 4, ACC, 1); y -= 16;
@@ -73125,7 +73142,7 @@ async function exportQuickPlayPdf(opts) {
     // name line + uses boxes + note, then the text below it
     const item = (it, base) => {
       const lines = wrap(it.text, 7.5, W - 2 * M);
-      ensure(12 + Math.min(lines.length, 3) * 9.4);
+      keep(14 + lines.length * 9.4);
       let x = M + text(M, y, it.name, 8.5, B) + 6;
       if (it.uses && !it.uses.pool) { x = ticks(x, y - 1.5, it.uses.max, it.uses.max - it.uses.left, base) + 4; }
       if (it.uses && it.uses.pool) { x += text(x, y, `${it.uses.left} / ${it.uses.max}  used: `, 7, F, GREY); tfield(base, x, y - 3, 34, 11, '', 8); x += 40; }
@@ -73136,14 +73153,15 @@ async function exportQuickPlayPdf(opts) {
     };
     const spellLines = (spells, base, stat) => {
       if (!spells.length) return;
-      ensure(24); const _sx = M + text(M, y, 'SPELLS', 7, B, GREY) + 8;
+      keep(11 + Math.max(11, wrap(spells[0].text, 7.2, W - M - (M + 235)).length * 9)); const _sx = M + text(M, y, 'SPELLS', 7, B, GREY) + 8;
       if (stat) text(_sx, y, stat, 7, F, GREY);
       y -= 11;
       const descX = M + 235, descW = W - M - descX;
       spells.forEach(s => {
         const dl = wrap(s.text, 7.2, descW);
         ensure(Math.max(11, dl.length * 9));
-        let x = M + text(M, y, s.name, 8, B) + 5;
+        linkSpell(s.key, s.name, M, y, 8);
+        let x = M + text(M, y, s.name, 8, B, ACC) + 5;
         const lvl = (s.level || '').replace(/^Level /, 'level ').replace(/^Cantrips$/, 'cantrip');
         const meta = [lvl, ...String(s.meta || '').replace(/back on a Long Rest/gi, 'per Long Rest').replace(/back on a Short Rest/gi, 'per Short Rest')
           .split('\u00b7').map(t => t.trim()).filter(t => t && !/^(level|cantrip)\b/i.test(t) && !/^at will$/i.test(t) && !/^version$/i.test(t))]
@@ -73288,12 +73306,32 @@ async function exportQuickPlayPdf(opts) {
       }
     }
 
+    // cantrip attacks under the weapons, as on Main Sheet > Attacks
+    const _cantripRowsPdf = (cols, withSA) => {
+      let rows = []; try { rows = cmCantripRows(); } catch (e) {}
+      if (!rows.length) return;
+      if (!cols) { cols = [['CANTRIP', 0], ['RANGE \u00b7 TYPE', 120], ['TO HIT', 260], ['DAMAGE', 320], ['CRIT', 430]]; ensure(30); cols.forEach(([t, dx]) => text(M + dx, y, t, 6, B, GREY)); y -= 4; line(M, y, W - M, y); y -= 11; }
+      rows.forEach(r => {
+        ensure(14);
+        const crit = r.dc ? '-' : cmCantripCrit(r.dmg);
+        const vals = withSA ? [r.name, `cantrip \u00b7 ${r.range || r.sub}`, r.hit, `${r.dmg} ${r.type}`.trim(), '-', crit, '-'] : [r.name, `cantrip \u00b7 ${r.range || r.sub}`, r.hit, `${r.dmg} ${r.type}`.trim(), crit];
+        cols.forEach(([t, dx], k) => {
+          const isCrit = /CRIT/.test(t), bold = k === 0 || t === 'TO HIT';
+          let v = String(vals[k] ?? ''); const maxW = (cols[k + 1] ? cols[k + 1][1] : W - 2 * M) - dx - 4;
+          while (v.length > 3 && w(v, 8, bold ? B : F) > maxW) v = v.slice(0, -2);
+          if (k === 0) linkSpell(r.key, v, M + dx, y, 8);
+          text(M + dx, y, v, 8, bold ? B : F, k === 0 ? ACC : isCrit ? ACC : BLACK);
+        });
+        y -= 3; line(M, y, W - M, y); y -= 10;
+      });
+    };
     // ── action ──
     const act = _qppCard('action');
     section('Action', 'one each turn');
     if (act) {
       const atk = act.items.find(i => i.name === 'Attack');
       if (atk) { para(M, y, atk.text + ' Crits: the big number is every die at its maximum plus your modifier - then roll the dice shown and add them.', W - 2 * M, 7.5); y -= 4; }
+      if (!Q.weapons.length) _cantripRowsPdf(null, false);
       if (Q.weapons.length) {
         const keepS = _qp.sneak, keepC = _qp.cunning; _qp.cunning = 0;
         const withSA = !!Q.sneakDice;
@@ -73317,6 +73355,7 @@ async function exportQuickPlayPdf(opts) {
           y -= 3; line(M, y, W - M, y); y -= 10;
         });
         _qp.sneak = keepS; _qp.cunning = keepC;
+        _cantripRowsPdf(cols, withSA);
         const wnote = [Q.weapons.every(x => /piercing/i.test(x.type)) ? 'All piercing.' : '', Q.piercer ? 'Piercer: once per turn reroll one damage die; crits include its extra weapon die.' : ''].filter(Boolean).join(' ');
         if (wnote) { text(M, y, wnote, 6.8, F, GREY); y -= 14; }
       }
@@ -73357,10 +73396,13 @@ async function exportQuickPlayPdf(opts) {
       words.forEach(wd => { const avail = width - (first && nm ? w(nm, size, B) : 0); const tt = ln ? ln + ' ' + wd : wd; if (w(tt, size) <= avail || !ln) ln = tt; else { flush(); ln = wd; } });
       if (ln || (first && nm)) flush();
     };
+    const crH = m => { const ww = W - 2 * M; let h = 13 + 11 + (m.hp && m.hp.note ? 9 : 0) + (m.speedBoost ? 9 : 0) + (m.abil.length ? 11 : 0);
+      m.props.forEach(([k, v]) => h += hRich(k, v, ww, 7)); m.notes.forEach(n => h += wrap(n, 6.8, ww).length * 6.8 * 1.25);
+      m.sections.forEach(sc => { if (!sc.entries.length) return; h += 9; sc.entries.forEach(e => h += hRich(e.name, e.text, ww)); });
+      return h + 13; };
     const crBlock = (m, base, opts) => {
       opts = opts || {};
-      const lines = 6 + m.sections.reduce((n, s) => n + 1 + s.entries.length * 2, 0);
-      ensure(Math.min(150, lines * 9));
+      keep(crH(m));
       // name, what it is
       let x = M + text(M, y, m.name, 10, B) + 6;
       text(x, y + 0.5, [m.sub, m.tag && !opts.noTag ? m.tag : ''].filter(Boolean).join(' · '), 7, F, GREY);
@@ -73372,9 +73414,12 @@ async function exportQuickPlayPdf(opts) {
       if (m.hp && m.hp.max != null) { x += text(x, y, 'HP', 6.3, F, GREY) + 3; tfield(base + '_hp', x, y - 3, 30, 11, '', 8); x += 33; x += text(x, y, `/ ${m.hp.max}`, 8.5, B) + 10; }
       else if (m.hp && m.hp.temp) lab('TEMP HP', m.hp.temp);
       if (m.init) lab('INIT', m.init);
-      if (m.speed) { const sp = safe(m.speed); x += text(x, y, 'SPEED', 6.3, F, GREY) + 3; const room = W - M - x; let v = sp; while (v.length > 6 && w(v, 8) > room) v = v.slice(0, -2); text(x, y, v + (v !== sp ? '...' : ''), 8, F); }
+      if (m.speed) { const sp = safe(m.speed); x += text(x, y, 'SPEED', 6.3, F, GREY) + 3; const room = W - M - x; let v = sp; while (v.length > 6 && w(v, 8) > room) v = v.slice(0, -2);
+        const wm = m.speedBoost && /^(\d+\s*ft\.?)/.exec(v);
+        if (wm) { x += text(x, y, wm[1], 8, B, ACC); text(x, y, v.slice(wm[1].length) + (v !== sp ? '...' : ''), 8, F); } else text(x, y, v + (v !== sp ? '...' : ''), 8, F); }
       y -= 11;
       if (m.hp && m.hp.note) { text(M, y, safe(m.hp.note).slice(0, 140), 6.5, F, GREY); y -= 9; }
+      if (m.speedBoost) { text(M, y, `Speed includes ${m.speedBoost} (you keep your feats in this form)`, 6.5, F, ACC); y -= 9; }
       // abilities: score, modifier, save
       if (m.abil.length) {
         const cw = (W - 2 * M) / 6;
@@ -73393,7 +73438,7 @@ async function exportQuickPlayPdf(opts) {
     };
     if (CM && CM.wild) {
       const Wd = CM.wild;
-      section('Wild Shape', `${Wd.temp} temporary HP each time · max CR ${Wd.maxCR}`);
+      section('Wild Shape', `${Wd.temp} temporary HP each time · max CR ${_cmCRText(Wd.maxCR)}`, 13 + Wd.rules.length * 20);
       let x = M + text(M, y, 'Uses', 8.5, B) + 6; x = ticks(x, y - 1.5, Wd.max, Wd.used, 'ws') + 6; text(x, y, 'tick one each time you use it · one back on a Short Rest, all on a Long Rest', 6.5, F, GREY); y -= 13;
       Wd.rules.forEach(r => { const t = r.replace(/<[^>]+>/g, ''); ensure(10); text(M, y, '•', 7.3); para(M + 8, y, t, W - 2 * M - 8, 7.3); });
       y -= 4;
@@ -73401,7 +73446,7 @@ async function exportQuickPlayPdf(opts) {
       if (!Wd.forms.length && !(CM.titan || []).length) { text(M, y, 'No forms chosen yet (Wild Shape tab).', 7.5, F, GREY); y -= 12; }
     }
     if (CM && CM.creatures.length) {
-      section('Companions & summons', 'write current HP in the box');
+      section('Companions & summons', 'write current HP in the box', crH(CM.creatures[0]));
       CM.creatures.forEach((m, i) => crBlock(m, 'cr' + i));
     }
     // notes & HP tally fill whatever room is left on the last page
@@ -73409,6 +73454,126 @@ async function exportQuickPlayPdf(opts) {
       section('Notes & HP tally', '');
       for (let yy = y; yy > M + 6; yy -= 16) line(M, yy, W - M, yy);
     }
+    // ══ the rest of the character, for the DM: choices, feats, traits, features, gear, spells ══
+    let D = null; try { D = pdfCollectCharacter(); } catch (e) { console.warn('[quick play pdf] details', e); }
+    // paragraphs keep their line breaks
+    const paras = (t, x, width, size = 7.3, color = BLACK) => String(t || '').split(/\n+/).map(p => p.trim()).filter(Boolean).forEach(p => { para(x, y, p, width, size, F, color); y -= 1.5; });
+    const entryH = (body) => 10.5 + hParas(body, W - 2 * M) + 4;
+    const entry = (name, meta, body) => {
+      keep(entryH(body));
+      let x = M + text(M, y, name, 8.5, B) + 6; if (meta) text(x, y, meta, 6.8, F, GREY); y -= 10.5;
+      paras(body, M, W - 2 * M); y -= 4;
+    };
+    if (D) {
+      newPage();
+      text(M, y, 'CHARACTER DETAILS', 13, B, ACC); textR(W - M, y + 1, 'everything else a DM needs, in full', 7, F, GREY); y -= 8; line(M, y, W - M, y, ACC, 1.2); y -= 16;
+      const I = D.identity || {};
+      [['Class', I.classLine], ['Species', I.species], ['Background', I.background], ['Alignment', I.alignment], ['Size', I.size], ['Languages', (D.languages || []).join(', ')], ['Tools', (D.tools || []).join(', ')]]
+        .filter(([, v]) => v).forEach(([k, v]) => { ensure(11); const x = M + text(M, y, k, 7.5, B, GREY) + 6; para(x, y, v, W - M - x, 7.5); });
+      y -= 6;
+      // class choices (fighting style, invocations, subclass picks...)
+      const choices = [];
+      try {
+        const cc = currentChar.class_choices || {};
+        getAllClasses().forEach(e => {
+          const cls = String(e.class || '').toLowerCase().trim(), sub = e.subclass || '', lv = (e.levels || []).length || getLevel();
+          if (!cls) return;
+          const defs = [...(PHB_CLASS_CHOICES[cls] || []).filter(d => d.minLevel <= lv && d.type !== 'subclass-select' && !(d.requireSubclass && !sub.toLowerCase().includes(d.requireSubclass.toLowerCase()))), ...getSubclassChoiceDefs(cls, sub, lv)];
+          const seen = new Set();
+          const subs = getAllClasses().map(x => String(x.subclass || '').toLowerCase());
+          const optLabel = (d, o) => { const op = (d.options || []).find(x => x && typeof x === 'object' && (x.value === o || x.id === o || x.v === o)); return op ? (op.label || op.name || o) : (typeof o === 'object' && o ? (o.name || o.label || '') : o); };
+          defs.forEach(d => { if (!d.id || seen.has(d.id)) return; seen.add(d.id);
+            if (/button/.test(d.type || '')) return;
+            if (d.showIfSubclass && !subs.some(x => x.includes(String(d.showIfSubclass).toLowerCase()))) return;
+            if (d.showIf) { const cv = cc[d.showIf.id];
+              if (d.showIf.includesAny) { const arr = Array.isArray(cv) ? cv : []; if (!d.showIf.includesAny.some(v => arr.some(a => (typeof a === 'string' ? a : a.name || '').includes(v)))) return; }
+              else if (cv !== d.showIf.value) return; }
+            const v = cc[d.id]; const vs = Array.isArray(v) ? v.filter(Boolean) : (v && typeof v === 'object' && !v.name ? Object.values(v).filter(Boolean) : v ? [v] : []);
+            const val = vs.map(o => optLabel(d, o)).filter(Boolean).map(x => String(x).charAt(0).toUpperCase() + String(x).slice(1).replace(/_/g, ' ')).join(', ');
+            const desc = val && d.optionDescs ? vs.map(o => d.optionDescs[o] || d.optionDescs[optLabel(d, o)]).filter(x => typeof x === 'string').join(' ') : '';
+            choices.push({ label: String(d.label || d.id).replace(/\s*\(.*?choose.*?\)\s*$/i, ''), val: val || 'not chosen yet', desc: typeof desc === 'string' ? desc : '' }); });
+        });
+      } catch (e) { console.warn('[quick play pdf] choices', e); }
+      if (choices.length) {
+        section('Class choices', '', 12 * Math.min(choices.length, 4));
+        choices.forEach(ch => { ensure(12); const x = M + text(M, y, ch.label + ':', 7.8, B) + 5; para(x, y, ch.val, W - M - x, 7.8, ch.val === 'not chosen yet' ? F : B, ch.val === 'not chosen yet' ? GREY : ACC);
+          if (ch.desc) { paras(ch.desc, M + 10, W - 2 * M - 10, 7, GREY); } y -= 2; });
+      }
+      if ((D.feats || []).length) { section('Feats', `${D.feats.length}`, entryH(D.feats[0].text)); D.feats.forEach(f => entry(f.name, [f.sourceType, f.meta].filter(Boolean).join(' · '), f.text)); }
+      if ((D.racial || []).length) { section('Species traits', I.species || '', entryH(D.racial[0].text)); D.racial.forEach(f => entry(f.name, f.meta && f.meta !== f.name ? f.meta : '', f.text)); }
+      const bgF = (D.features || []).filter(f => /background/i.test(f.sourceType || '') && !/feat/i.test(f.sourceType || ''));
+      const N = D.notes || {};
+      if (bgF.length || I.background || N.traits || N.ideals || N.bonds || N.flaws || N.backstory) {
+        section('Background', I.background || '');
+        bgF.forEach(f => entry(f.name, f.meta, f.text));
+        [['Personality traits', N.traits], ['Ideals', N.ideals], ['Bonds', N.bonds], ['Flaws', N.flaws], ['Appearance', N.appearance], ['Allies & organizations', N.allies], ['Enemies', N.enemies], ['Backstory', N.backstory]]
+          .filter(([, v]) => v && String(v).trim()).forEach(([k, v]) => entry(k, '', v));
+      }
+      if ((D.classFeatures || []).length) { section('Class & subclass features', I.classLine || '', entryH(D.classFeatures[0].text)); D.classFeatures.forEach(f => entry(f.name, f.meta, f.text)); }
+      const other = (D.features || []).filter(f => !(D.racial || []).includes(f) && !(D.classFeatures || []).includes(f) && !(D.feats || []).includes(f) && !bgF.includes(f));
+      if (other.length) { section('Other features', '', entryH(other[0].text)); other.forEach(f => entry(f.name, [f.sourceType, f.meta].filter(Boolean).join(' · '), f.text)); }
+      // equipment
+      const mi = D.magicItems || [], gear = D.gear || [], co = D.coins || {};
+      if (mi.length || gear.length) {
+        section('Equipment', D.carry ? `carrying ${D.carry.carried} of ${D.carry.capacity}` : '');
+        mi.forEach(m => entry(m.name || m, [m.rarity, m.type, m.attuned ? 'attuned' : ''].filter(Boolean).join(' · '), m.desc || m.text || ''));
+        if (gear.length) { ensure(12); para(M, y, gear.map(g => (g.qty > 1 ? g.qty + ' ' : '') + g.name).join(', '), W - 2 * M, 7.5); y -= 3; }
+        const coins = ['pp', 'gp', 'ep', 'sp', 'cp'].filter(k => co[k]).map(k => `${co[k]} ${k}`).join(', ');
+        if (coins) { ensure(11); text(M, y, 'Coins: ' + coins, 7.5, B); y -= 12; }
+      }
+      // spells: one list, every source together; names jump to the full text
+      const rows = [], seenS = new Set();
+      (D.spellGroups || []).forEach(g => g.rows.forEach(r => { if (seenS.has(r.key)) return; seenS.add(r.key); rows.push(Object.assign({}, r, { cls: g.cls })); }));
+      if (rows.length) {
+        const sc = (D.spellClasses || []).map(x => `${x.cls.charAt(0).toUpperCase() + x.cls.slice(1)}: save DC ${x.dc}, ${x.atk >= 0 ? '+' : ''}${x.atk} to hit (${String(x.ability).toUpperCase()})`).join(' · ');
+        { const lv0 = Math.min(...Object.keys(rows.reduce((o, r) => (o[r.level] = 1, o), {})).map(Number));
+          section('Spells', 'tap a name for its full description', 12 + 21 + rows.filter(r => r.level === lv0).length * 11.5 + 4); }
+        if (sc) { text(M, y, sc, 7.3, B); y -= 12; }
+        const LVN = ['Cantrips', 'Level 1', 'Level 2', 'Level 3', 'Level 4', 'Level 5', 'Level 6', 'Level 7', 'Level 8', 'Level 9'];
+        const cols = [['NAME', 0], ['SCHOOL', 128], ['TIME', 162], ['RANGE', 205], ['COMP.', 262], ['DURATION', 300], ['NOTES', 372]];
+        const byLv = {}; rows.forEach(r => (byLv[r.level] = byLv[r.level] || []).push(r));
+        const grpH = lv => 21 + byLv[lv].length * 11.5 + 4;
+        Object.keys(byLv).map(Number).sort((a, b) => a - b).forEach(lv => {
+          keep(grpH(lv)); text(M, y, (LVN[lv] || 'Level ' + lv).toUpperCase(), 7.5, B, ACC); y -= 9;
+          cols.forEach(([t, dx]) => text(M + dx, y, t, 5.8, B, GREY)); y -= 3; line(M, y, W - M, y); y -= 9;
+          byLv[lv].sort((a, b) => a.name.localeCompare(b.name)).forEach(r => {
+            ensure(11);
+            const notes = [({ P: 'prepared', A: 'always prepared', S: 'species', T: 'feat', I: 'item', F: 'invocation', R: 'ritual book', B: 'book' })[r.mark] || '', r.ritual ? 'Ritual' : '', r.via || '', r.save ? 'Save: ' + r.save : ''].filter(Boolean).join(' \u00b7 ');
+            const vals = [r.name, r.school, r.time, r.range, r.comp, r.dur, notes];
+            cols.forEach(([t, dx], k) => { let v = String(vals[k] || ''); const maxW = (cols[k + 1] ? cols[k + 1][1] : W - 2 * M) - dx - 3; const f = k === 0 ? B : F, sz = k === 0 ? 7.6 : 6.8;
+              while (v.length > 3 && w(v, sz, f) > maxW) v = v.slice(0, -2);
+              if (k === 0) linkSpell(r.key, v, M, y, sz);
+              text(M + dx, y, v, sz, f, k === 0 ? ACC : BLACK); });
+            y -= 3; line(M, y, W - M, y, LIGHT, .4); y -= 8.5;
+          });
+          y -= 4;
+        });
+        // full descriptions
+        section('Spell descriptions', `${rows.length} spells`, 10 + 9 + hParas((rows.slice().sort((a, b) => a.level - b.level || a.name.localeCompare(b.name))[0] || {}).descFull || '', W - 2 * M) + 6);
+        const spH = r => 10 + 9 + hParas(r.descFull || r.desc, W - 2 * M) + 6;
+        rows.slice().sort((a, b) => a.level - b.level || a.name.localeCompare(b.name)).forEach(r => {
+          keep(spH(r));
+          DEST[r.key] = { page, y: y + 10 };
+          let x = M + text(M, y, r.name, 9, B, ACC) + 6;
+          text(x, y, [r.level ? 'Level ' + r.level : 'Cantrip', r.school, r.ritual ? 'Ritual' : ''].filter(Boolean).join(' · '), 6.8, F, GREY); y -= 10;
+          const _full = t => String(t || '').replace(/^1 a$/, '1 action').replace(/\bbns\b/, 'bonus action').replace(/\brea\b/, 'reaction').replace(/^Inst\.?$/, 'Instantaneous').replace(/^Conc,\s*/, 'Concentration, ').replace(/\bmin\b/, 'minute').replace(/^S:/, 'Self, ');
+          para(M, y, [r.time && 'Casting time: ' + _full(r.time), r.range && 'Range: ' + _full(r.range), r.comp && 'Components: ' + r.comp, r.dur && 'Duration: ' + _full(r.dur), r.via].filter(Boolean).join('   '), W - 2 * M, 6.8, F, GREY);
+          paras(r.descFull || r.desc, M, W - 2 * M, 7.3); y -= 6;
+        });
+      }
+    }
+    // spell names -> their description (internal links)
+    try {
+      LINKS.forEach(l => {
+        const d = DEST[l.key]; if (!d) return;
+        const ctx = doc.context;
+        const annot = ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Link', Rect: [l.x, l.y, l.x + l.w, l.y + l.h], Border: [0, 0, 0],
+          Dest: [d.page.ref, L.PDFName.of('XYZ'), L.PDFNull, d.y, L.PDFNull] }));
+        let annots = l.page.node.lookup(L.PDFName.of('Annots'));
+        if (!annots) { annots = ctx.obj([]); l.page.node.set(L.PDFName.of('Annots'), annots); }
+        annots.push(annot);
+      });
+    } catch (e) { console.warn('[quick play pdf] links', e); }
     footer();
     pages.forEach((pg, i) => pg.drawText(`of ${pages.length}`, { x: M + w(`Quick Play sheet \u00b7 ${c.charName || ''} \u00b7 page ${i + 1}`, 6.5) + 3, y: M - 14, size: 6.5, font: F, color: GREY }));
     form.updateFieldAppearances(F);
@@ -102853,11 +103018,11 @@ function renderTitanFormBlock(b) {
         <div class="crc-tile"><div class="crc-v">${_ttE(b.ac)}</div><div class="crc-k">AC</div></div>
         <div class="crc-tile" title="Initiative (Dexterity modifier)"><div class="crc-v">${crInitRoll(scores[1])}</div><div class="crc-k">Init</div></div>
         <div class="crc-tile"><div class="crc-v">${temp}</div><div class="crc-k">Temp HP</div></div>
-        <div class="crc-tile"><div class="crc-v">${_ttE(String(b.speed).split(',')[0])}</div><div class="crc-k">Speed</div></div>
+        <div class="crc-tile"><div class="crc-v">${typeof cmSpeedHTML === 'function' ? cmSpeedHTML(String(b.speed).split(',')[0], _ttE) : _ttE(String(b.speed).split(',')[0])}</div><div class="crc-k">Speed</div></div>
       </div>
       <div class="crc-abil">${abil}</div>
       <div class="crc-props">
-        <strong>Speed</strong> ${_ttE(b.speed)}<br>
+        <strong>Speed</strong> ${typeof cmSpeedHTML === 'function' ? cmSpeedHTML(b.speed, _ttE) : _ttE(b.speed)}<br>
         <strong>Senses</strong> ${_ttE(b.senses || '-')}<br>
         <strong>Languages</strong> ${_ttE(b.languages || '-')}
       </div>
@@ -103207,6 +103372,8 @@ const _cmSign = n => (n >= 0 ? '+' : '') + n;
 const _cmMod = v => Math.floor(((parseInt(v, 10) || 10) - 10) / 2);
 const _CM_AB = ['str', 'dex', 'con', 'int', 'wis', 'cha'], _CM_ABN = ['STR', 'DEX', 'CON', 'INT', 'WIS', 'CHA'];
 
+const _cmCRText = v => ({ 0.125: '1/8', 0.25: '1/4', 0.5: '1/2' })[+v] || String(v);
+window._cmCRText = _cmCRText;
 // ── Wild Shape: what applies to every form ──
 function cmWildInfo() {
   if (!currentChar || typeof getWildShapeUsesMax !== 'function') return null;
@@ -103272,11 +103439,11 @@ function cmWildCardHTML(b, W, opts) {
         <div class="crc-tile"><div class="crc-v">${_cmE(ac)}${acNote}</div><div class="crc-k">AC</div></div>
         <div class="crc-tile" title="Initiative (Dexterity modifier)"><div class="crc-v">${crInitRoll(bs[1])}</div><div class="crc-k">Init</div></div>
         <div class="crc-tile"><div class="crc-v">+${W.temp}</div><div class="crc-k">Temp HP</div></div>
-        <div class="crc-tile"><div class="crc-v">${_cmE(String(b.speed || '').split(',')[0])}</div><div class="crc-k">Speed</div></div>
+        <div class="crc-tile"><div class="crc-v">${cmSpeedHTML(String(b.speed || '').split(',')[0])}</div><div class="crc-k">Speed</div></div>
       </div>
       <div class="crc-abil">${abil}</div>
       <div class="crc-props">
-        <strong>Speed</strong> ${_cmE(b.speed || '-')}<br>
+        <strong>Speed</strong> ${b.speed ? cmSpeedHTML(b.speed) : '-'}<br>
         ${skills.length ? `<strong>Skills</strong> ${_cmE(skills.join(', '))}<br>` : ''}
         <strong>Senses</strong> ${_cmE(b.senses || '-')}<br>
         <strong>Hit Points</strong> your own, plus ${W.temp} temporary
@@ -103298,6 +103465,60 @@ function cmWildAssume(k) {
 }
 function cmWildLeave() { if (!currentChar) return; currentChar._wsForm = null; if (typeof debouncedSave === 'function') debouncedSave(); _cmRefresh(true); }
 window.cmWildAssume = cmWildAssume; window.cmWildLeave = cmWildLeave;
+
+
+// ── speed bonuses you keep in Wild Shape / Titan Form (Speedy and other feats: your Speed, i.e. walking) ──
+function cmSpeedBoost() {
+  if (!currentChar) return null;
+  const total = parseInt(currentChar._featSpeedBonus, 10) || 0; if (!total) return null;
+  const parts = []; let counted = 0;
+  try { if (typeof _qpHasFeat === 'function' && _qpHasFeat('Speedy')) { parts.push('+10 ft Speedy'); counted += 10; } } catch (e) {}
+  try { (typeof _feOwnedDefs === 'function' ? _feOwnedDefs() : []).forEach(o => { if (o.def && o.def.speed) { parts.push(`+${o.def.speed} ft ${(PHB_FEATS[o.key] || {}).name || o.name || o.key}`); counted += o.def.speed; } }); } catch (e) {}
+  if (counted < total) parts.push(`+${total - counted} ft (feats)`);
+  return { total, label: parts.join(', ') };
+}
+// "40 ft., Climb 40 ft." -> walking speed raised, marked in the theme colour with the reason on hover
+function cmSpeedHTML(speed, esc) {
+  esc = esc || _cmE;
+  const s = String(speed ?? ''), bst = cmSpeedBoost();
+  const m = /^(\s*)(\d+)(\s*ft\.?)/i.exec(s);
+  if (!bst || !m) return esc(s);
+  return `${m[1]}<span class="cm-boost" title="${esc(bst.label)} (you keep your feats in this form)">${+m[2] + bst.total}${esc(m[3])}</span>${esc(s.slice(m[0].length))}`;
+}
+function cmSpeedText(speed) {
+  const s = String(speed ?? ''), bst = cmSpeedBoost(), m = /^(\s*)(\d+)(\s*ft\.?)/i.exec(s);
+  return bst && m ? m[1] + (+m[2] + bst.total) + m[3] + s.slice(m[0].length) : s;
+}
+window.cmSpeedBoost = cmSpeedBoost; window.cmSpeedHTML = cmSpeedHTML; window.cmSpeedText = cmSpeedText;
+
+// ── cantrip attacks, as Main Sheet > Attacks shows them ──
+function cmCantripRows() {
+  if (!currentChar) return [];
+  try { renderAttacksPanel(); } catch (e) {}
+  const body = document.getElementById('attacks-panel-body'); if (!body) return [];
+  const rows = [];
+  body.querySelectorAll('.attack-row').forEach(r => {
+    if (!r.querySelector('.attack-type-badge.cantrip')) return;
+    const name = _cmTxt(r.querySelector('.attack-name')), sub = _cmTxt(r.querySelector('.attack-sub'));
+    let hit = '', dmg = '';
+    r.querySelectorAll('.attack-stat').forEach(st => { const lab = _cmTxt(st.nextElementSibling).toUpperCase(), v = _cmTxt(st);
+      if (/TO HIT|^DC$/.test(lab)) hit = v; else if (/DAMAGE|EFFECT|HEAL/.test(lab)) dmg = v; });
+    const sp = PHB_SPELL_LIST.find(x => x.name === name) || {};
+    const dm = /^(.*?)\s+([A-Z][a-z]+(?:\/[A-Z][a-z]+)*)$/.exec(dmg);
+    rows.push({ name, key: sp.key || '', sub, range: sp.range || '', hit, dc: /^DC/.test(hit), dmg: dm ? dm[1] : dmg, type: dm ? dm[2] : '', desc: sp.desc || '' });
+  });
+  return rows;
+}
+window.cmCantripRows = cmCantripRows;
+// crit for a cantrip attack: every die at its maximum, then roll them again
+function cmCantripCrit(dmg) {
+  const m = /^(\d+)d(\d+)\s*(?:([+\-])\s*(\d+))?/.exec(String(dmg).replace(/\s+/g, ' ').replace(/ ?([+\-]) ?/g, '$1').replace(/^(\d+d\d+)([+\-])/, '$1 $2'));
+  const mm = /^(\d+)d(\d+)(?:\s*([+\-])\s*(\d+))?/.exec(String(dmg).replace(/\s+/g, ''));
+  if (!mm) return '';
+  const max = +mm[1] * +mm[2] + (mm[3] ? (mm[3] === '-' ? -1 : 1) * +mm[4] : 0);
+  return `${max} + ${mm[1]}d${mm[2]}`;
+}
+window.cmCantripCrit = cmCantripCrit;
 
 // ── the creature cards from the Companion and Summon tabs ──
 function _cmRenderTabs() {
@@ -103360,6 +103581,7 @@ function crModel(card, tag) {
     const sv = d.querySelector('.crc-svl'); const save = sv ? _cmTxt(sv).replace(/^Save\s*/i, '') : '';
     m.abil.push({ ab: (ab || _CM_ABN[i] || '').toUpperCase(), score, mod, save, saveProf: !!(sv && sv.querySelector('b.prof')) });
   });
+  const bo = body.querySelector('.cm-boost'); if (bo) m.speedBoost = (bo.getAttribute('title') || '').replace(/\s*\(you keep.*$/, '');
   let sec = null;
   [...body.children].forEach(el => {
     if (el.matches('.crc-head, .crc-vitals, .crc-abil, details, .crc-art, .crc-addimg, script, style')) return;
@@ -103415,7 +103637,7 @@ function cmCollect() {
   const out = { wild: null, titan: [], creatures: [] };
   if (W) {
     out.wild = Object.assign({}, W, { forms: _cmModelsFromHTML(W.known.map(b => ({ tag: 'Wild Shape', html: cmWildCardHTML(b, W, { controls: false }) }))) });
-    out.wild.forms.forEach((f, i) => { f.flyBlocked = /flying forms/.test(f.sub); f.key = W.known[i].key; f.cr = W.known[i].cr; });
+    out.wild.forms.forEach((f, i) => { f.flyBlocked = /flying forms/.test(f.sub); f.key = W.known[i].key; f.cr = typeof crFraction === 'function' ? crFraction(W.known[i]) : W.known[i].cr; });
   }
   try { if (typeof titanTabWanted === 'function' && titanTabWanted() && typeof _ttForms === 'function')
     out.titan = _cmModelsFromHTML(_ttForms().map(b => ({ tag: 'Titan Form', html: renderTitanFormBlock(b) }))); } catch (e) { console.warn('[creatures] titan', e); }
@@ -103437,7 +103659,7 @@ function cmModelText(m) {
   const L = [];
   L.push([m.sub, m.tag].filter(Boolean).join(' · '));
   L.push([m.ac ? `AC ${m.ac}${m.acNote ? ' (' + m.acNote + ')' : ''}` : '', m.hp ? (m.hp.max != null ? `HP ${m.hp.cur} / ${m.hp.max}${m.hp.note ? ' (' + m.hp.note + ')' : ''}` : m.hp.temp ? `Temp HP ${m.hp.temp}` : m.hp.text ? 'HP ' + m.hp.text : '') : '',
-    m.init ? `Initiative ${m.init}` : '', m.speed ? `Speed ${m.speed}` : ''].filter(Boolean).join(' · '));
+    m.init ? `Initiative ${m.init}` : '', m.speed ? `Speed ${m.speed}${m.speedBoost ? ' (' + m.speedBoost + ')' : ''}` : ''].filter(Boolean).join(' · '));
   if (m.abil.length) L.push(m.abil.map(a => `${a.ab} ${a.score} (${a.mod})${a.save && a.save !== a.mod ? ' save ' + a.save : ''}`).join('  '));
   m.props.forEach(([k, v]) => L.push(k ? `${k}: ${v}` : v));
   m.notes.forEach(n => L.push(n));
@@ -103463,14 +103685,14 @@ function _cmQpCards() {
     const curT = currentChar._titanForm && titan.find(b => b.key === currentChar._titanForm);
     const forms = W.known.filter(b => b !== cur).map(b => {
       const a = (b.attacks || [])[0], m = a ? (a.ability === 2 ? _cmMod((b.scores || [])[1]) : _cmMod((b.scores || [])[0])) : 0;
-      const sum = [`AC ${W.moon ? Math.max(+b.ac || 0, 13 + abilityMod(getAbilities().wis)) : b.ac}`, String(b.speed || '').split(',').slice(0, 2).join(','), a ? `${a.name} ${_cmSign(m + (b.proficiencyBonus || 2))}, ${String(a.dmg || '').replace(/^(\d+d\d+)/, `$1${m ? _cmSign(m) : ''}`)}` : ''].filter(Boolean).join(' · ');
+      const sum = [`AC ${W.moon ? Math.max(+b.ac || 0, 13 + abilityMod(getAbilities().wis)) : b.ac}`, cmSpeedText(String(b.speed || '').split(',').slice(0, 2).join(',')), a ? `${a.name} ${_cmSign(m + (b.proficiencyBonus || 2))}, ${String(a.dmg || '').replace(/^(\d+d\d+)/, `$1${m ? _cmSign(m) : ''}`)}` : ''].filter(Boolean).join(' · ');
       return `<details class="cm-form"><summary><b>${_cmE(b.name)}</b> <span class="qp-dim">CR ${_cmE(typeof crFraction === 'function' ? crFraction(b) : b.cr)} · ${_cmE(sum)}</span></summary>${cmWildCardHTML(b, W)}</details>`;
     }).join('');
-    const tforms = titan.filter(b => b !== curT).map(b => `<details class="cm-form"><summary><b>${_cmE(b.name.replace(/^Titan Form:\s*/, ''))}</b> <span class="qp-dim">Titan Form · AC ${_cmE(b.ac)} · ${_cmE(String(b.speed || '').split(',')[0])}</span></summary>${renderTitanFormBlock(b)}</details>`).join('');
+    const tforms = titan.filter(b => b !== curT).map(b => `<details class="cm-form"><summary><b>${_cmE(b.name.replace(/^Titan Form:\s*/, ''))}</b> <span class="qp-dim">Titan Form · AC ${_cmE(b.ac)} · ${_cmE(cmSpeedText(String(b.speed || '').split(',')[0]))}</span></summary>${renderTitanFormBlock(b)}</details>`).join('');
     const inner = `<div class="qp-item"><div class="qp-name">Wild Shape ${pips}</div><div class="qp-text"><ul class="cm-rules">${W.rules.map(r => `<li>${r}</li>`).join('')}</ul></div></div>
       ${cur ? cmWildCardHTML(cur, W) : ''}${curT ? renderTitanFormBlock(curT) : ''}
       ${tforms ? `<div class="cm-sub">Titan Forms</div>${tforms}` : ''}
-      ${W.known.length ? `<div class="cm-sub">Forms you know${W.knownMax ? ` (${W.known.length}/${W.knownMax})` : ''} · max CR ${_cmE(W.maxCR)}</div>${forms || '<div class="qp-dim">All shown above.</div>'}`
+      ${W.known.length ? `<div class="cm-sub">Forms you know${W.knownMax ? ` (${W.known.length}/${W.knownMax})` : ''} · max CR ${_cmE(_cmCRText(W.maxCR))}</div>${forms || '<div class="qp-dim">All shown above.</div>'}`
         : `<div class="qp-dim">No forms chosen yet: pick them on the Wild Shape tab.</div>`}`;
     html += card('Wild Shape', cur ? `in ${_cmE(cur.name)} form` : curT ? `in ${_cmE(curT.name.replace(/^Titan Form:\s*/, ''))}` : `${W.left}/${W.max} uses · +${W.temp} temp HP`, inner);
     nav.push(['wild-shape', 'Wild Shape']);
@@ -103485,15 +103707,31 @@ function _cmQpCards() {
     const out = _rqp.apply(this, arguments);
     try {
       const body = document.getElementById('qp-body'); if (!body || !currentChar) return out;
-      const { html, nav } = _cmQpCards(); if (!html) return out;
+      const { html, nav } = _cmQpCards(); if (!html) { _cmQpCantrips(body); return out; }
       const host = body.querySelector('.qp-mainB') || body.querySelector('.qp-main') || body;
       host.insertAdjacentHTML('beforeend', html);
+      _cmQpCantrips(body);
       const bar = body.querySelector('.qp-bar');
       if (bar) { const anchor = [...bar.querySelectorAll('a')].find(a => /qpJump\('saving-throws'\)/.test(a.getAttribute('onclick') || ''));
         nav.forEach(([id, t]) => { const a = document.createElement('a'); a.href = '#'; a.setAttribute('onclick', `return qpJump('${id}')`); a.textContent = t; bar.insertBefore(a, anchor || null); }); }
     } catch (e) { console.warn('[creatures] quick play', e); }
     return out; };
   window.renderQuickPlay = renderQuickPlay; }
+
+// cantrip attacks in the Action card's weapon table, as on Main Sheet > Attacks
+function _cmQpCantrips(body) {
+  const card = body.querySelector('#qp-c-action'); if (!card || card.querySelector('.cm-cantrip')) return;
+  const rows = cmCantripRows(); if (!rows.length) return;
+  const tr = rows.map(r => `<tr class="cm-cantrip">
+      <td><b class="qp-feat" onclick="openSpellDetailModal('${_cmE(r.key)}','${_cmE(r.name).replace(/'/g, "\\'")}')">${_cmE(r.name)}</b><div class="qp-dim">cantrip \u00b7 ${_cmE(r.sub)}${r.range ? ' \u00b7 ' + _cmE(r.range) : ''}</div></td>
+      <td data-label="To hit"><span class="qp-num">${_cmE(r.hit)}</span></td>
+      <td data-label="Damage"><span class="qp-num">${_cmE(r.dmg)}</span><div class="qp-dim">${_cmE(r.type)}</div></td>
+      <td data-label="Crit"><span class="qp-num qp-critlink">${r.dc ? '-' : _cmE(cmCantripCrit(r.dmg))}</span></td></tr>`).join('');
+  let tbl = card.querySelector('table.qp-table');
+  if (tbl) tbl.insertAdjacentHTML('beforeend', tr);
+  else { const first = card.querySelector('.qp-item'); const html = `<table class="qp-table"><tr><th>Cantrip</th><th>To hit</th><th>Damage</th><th>Crit</th></tr>${tr}</table>`;
+    if (first) first.insertAdjacentHTML('afterend', html); else card.querySelector('.qp-cb')?.insertAdjacentHTML('afterbegin', html); }
+}
 
 // Quick Play redraws after a creature's HP, slot or form changes, wherever it was changed
 let _cmRT = 0;
@@ -103527,8 +103765,50 @@ function _cmRefresh(now) {
 .cm-form>summary::-webkit-details-marker{display:none}
 .cm-form>summary::before{content:'▸ ';color:var(--text3)}.cm-form[open]>summary::before{content:'▾ '}
 .cm-form>.crc{margin:0 6px 6px}
+.cm-boost{color:var(--accent);font-weight:600;text-decoration:underline dotted;cursor:help}
 .cm-rules{margin:2px 0 0;padding-left:18px}.cm-rules li{margin:2px 0}
 `; document.head.appendChild(st); })();
+
+
+// ═══ Ioun Stone of Mastery: +1 Proficiency Bonus while it orbits your head (attuned) ═══
+// The other Ioun Stones already work through their versions' item effects (scoreInc, ac, initAdv...);
+// Mastery's "Proficiency Bonus increases by 1" had nothing to hook into.
+(function () {
+  try {
+    const def = typeof getMagicItemDef === 'function' ? getMagicItemDef('ioun_stone') : null;
+    const v = def && (def.versions || []).find(x => /mastery/i.test(x.id || x.name));
+    if (v) v.fx = Object.assign({}, v.fx || {}, { p: Object.assign({}, (v.fx || {}).p || {}, { prof: 1 }) });
+  } catch (e) { console.warn('[ioun]', e); }
+})();
+function cmItemProfBonus() {
+  try { return (typeof _ifxPassive === 'function' ? _ifxPassive('prof') : []).reduce((t, [v]) => t + (parseInt(v, 10) || 0), 0); } catch (e) { return 0; }
+}
+{ const _gp = getProf; getProf = function () { return _gp.apply(this, arguments) + (currentChar ? cmItemProfBonus() : 0); };
+  window.getProf = getProf; }
+// the item's effect in words ("Proficiency Bonus +1") in its window
+{ const _fs = typeof itemFxSummary === 'function' ? itemFxSummary : null;
+  if (_fs) { itemFxSummary = function (p) { const L = _fs.apply(this, arguments) || []; try { if (p && p.prof) L.unshift(`Proficiency Bonus +${p.prof}`); } catch (e) {} return L; }; window.itemFxSummary = itemFxSummary; } }
+
+// ═══ after any recalculation, refresh what the page in view shows from it ═══
+// (the Main Sheet's spell save DC / attack mirror, creature tabs that use your
+// scores, Quick Play) - before, a new Wisdom only showed there after a page change
+let _cmRecalcBusy = false;
+{ const _ra = recalcAll; recalcAll = function () {
+    const out = _ra.apply(this, arguments);
+    if (_cmRecalcBusy || !currentChar) return out;
+    _cmRecalcBusy = true;
+    try {
+      try { if (typeof renderSpellStats === 'function') renderSpellStats(); } catch (e) {}
+      const act = document.querySelector('.page.active')?.id || '';
+      const run = n => { try { if (typeof window[n] === 'function') window[n](); } catch (e) {} };
+      if (act === 'page-wildshape') run('renderWildShapeList');
+      else if (act === 'page-titan') run('renderTitanTab');
+      else if (act === 'page-companion') run('renderCompanionTab');
+      else if (act === 'page-summon') run('renderSummonTab');
+      else if (act === 'page-quickplay') _cmRefresh(false);
+    } finally { _cmRecalcBusy = false; }
+    return out; };
+  window.recalcAll = recalcAll; }
 </script>
 </body>
 </html>
