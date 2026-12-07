@@ -1,34 +1,44 @@
-# 5e.tools sync — 2026-11-30
+# 5e.tools sync — 2026-12-07
 
-**0 magic items, 0 gear, 0 valuables, 0 mounts/vehicles, 0 weapons, 0 armour** on top of the sheet as last built.
+**5 magic items, 0 gear, 0 valuables, 0 mounts/vehicles, 0 weapons, 0 armour** on top of the sheet as last built.
 
-From: 5etools-src 2512db7 2026-11-23, homebrew 7d87b00 2026-11-29, unearthed-arcana 7c93aee 2026-11-05
+From: 5etools-src 01b77a4 2026-12-05, homebrew 7ca0e8c 2026-12-06, unearthed-arcana 7c93aee 2026-11-05
 
-## What changed
+## New since the last sync (5)
 
-Nothing new since the last sync.
+- **Magic items** (5): Chroapicosoa Fruit (MisMV2), Foiling Wedge (BndD), Portable Window (BndD), Salting Stick (BndD), Scepter Wooden Staff (BoET)
 
 ## Bestiary
 
-5,384 creatures from 149 books. Changed books: ICC, IDRotF, PL
+5,397 creatures from 151 books. Changed books: BndD-2612, ICC, MisMV2, WoW
+
+New creatures by book: BndD-2612 +4, MisMV2 +8, WoW +1
 
 ## Homebrew
 
-1,570 homebrew books are listed on Vault > Sources (names and what each has, no contents). Contents are stored for the 24 you approved: Bnd, BndD, BndD-2605, BndD-2606, BndD-2607, BndD-2608, BndD-2609, BndD-2610, BndD-2611, BndMBG3, BndMDL, BndMEE, BndMUD, CBT, DoDk, Homebrew, MoDk, OSW:HAP, TDCSR, TGS1'24, TGS2, TGS3, TGS4, TGS5.
+1,574 homebrew books are listed on Vault > Sources (names and what each has, no contents). Contents are stored for the 24 you approved: Bnd, BndD, BndD-2605, BndD-2606, BndD-2607, BndD-2608, BndD-2609, BndD-2610, BndD-2611, BndMBG3, BndMDL, BndMEE, BndMUD, CBT, DoDk, Homebrew, MoDk, OSW:HAP, TDCSR, TGS1'24, TGS2, TGS3, TGS4, TGS5.
 
 ## New for the sheet
 
-Added to the sheet's own lists from official books: 1 spells, 5 feats, 4 backgrounds, 73 species, 12 classes, 33 subclasses, 3 maneuvers, 186 rules, 1 newer printings of what the sheet has (Vault > New from 5e.tools). Playtest and homebrew books add theirs once you tick them "Add to the sheet" in Vault > Sources (available: 99 spells, 147 feats, 16 backgrounds, 114 species, 20 classes, 215 subclasses, 28 invocations, 9 maneuvers, 2 metamagic options, 16 Arcane Shots, 6 runes, 389 rules, 1 newer printings of what the sheet has (Vault > New from 5e.tools)).
+Added to the sheet's own lists from official books: 1 spells, 5 feats, 4 backgrounds, 73 species, 12 classes, 33 subclasses, 3 maneuvers, 186 rules, 1 newer printings of what the sheet has (Vault > New from 5e.tools). Playtest and homebrew books add theirs once you tick them "Add to the sheet" in Vault > Sources (available: 102 spells, 147 feats, 18 backgrounds, 114 species, 20 classes, 216 subclasses, 28 invocations, 9 maneuvers, 2 metamagic options, 16 Arcane Shots, 6 runes, 389 rules, 1 newer printings of what the sheet has (Vault > New from 5e.tools)).
 
 Check them in Vault > New from 5e.tools: each shows what was wired automatically and what is still text only.
 
 ## 5e.tools library (DM only)
 
-13,434 entries: Spells 1,309, Psionics 52, Classes 82, Subclasses 747, Species 242, Subspecies 142, Backgrounds 227, Feats 649, Class options 557, Other options 47, Magic & special items 4,799, Basic gear & weapons 388, Item templates 414, Item groups 155, Weapon masteries 42, Item properties 1, Vehicles 46, Vehicle upgrades 31, Actions 101, Conditions 95, Diseases 29, Statuses 5, Rules & variant rules 459, Skills 36, Senses 20, Languages 235, Deities 593, Cults 40, Boons 20, Rewards & blessings 318, Bastion facilities 70, Recipes 316, Tables 199, Decks 35, Cards 765, Objects 38, Traps 49, Hazards 81.
+13,444 entries: Spells 1,312, Psionics 52, Classes 82, Subclasses 748, Species 242, Subspecies 142, Backgrounds 229, Feats 649, Class options 557, Other options 47, Magic & special items 4,803, Basic gear & weapons 388, Item templates 414, Item groups 155, Weapon masteries 42, Item properties 1, Vehicles 46, Vehicle upgrades 31, Actions 101, Conditions 95, Diseases 29, Statuses 5, Rules & variant rules 459, Skills 36, Senses 20, Languages 235, Deities 593, Cults 40, Boons 20, Rewards & blessings 318, Bastion facilities 70, Recipes 316, Tables 199, Decks 35, Cards 765, Objects 38, Traps 49, Hazards 81.
 
-Change since last sync: Hazards +8
+Change since last sync: Spells +3, Subclasses +1, Backgrounds +2, Magic & special items +4
 
 2 entries could not be built (mostly homebrew that copies from a book that is not loaded).
+
+## New books (switched OFF for players until you turn them on in Vault > Sources)
+
+MisMV2
+
+## Magic items in the pack
+
+Chroapicosoa Fruit (MisMV2), Foiling Wedge (BndD), Portable Window (BndD), Salting Stick (BndD), Scepter Wooden Staff (BoET)
 
 <details><summary>Left out: same item as one you have (same text) (895)</summary>
 
@@ -62,4 +72,4 @@ Cloth-of-gold vestments (Legion of Dusk) (PSX), Gold jewelry box with platinum f
 
 ## Notes
 
-- new rows 3319 {'older printing': 2362, 'playtest of a printed item': 178, 'older playtest packet': 3, 'version of an item you have': 248}
+- new rows 3324 {'older printing': 2362, 'playtest of a printed item': 178, 'older playtest packet': 3, 'version of an item you have': 248}
