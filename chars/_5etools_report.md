@@ -1,18 +1,16 @@
-# 5e.tools sync — 2026-12-07
+# 5e.tools sync — 2026-12-08
 
 **5 magic items, 0 gear, 0 valuables, 0 mounts/vehicles, 0 weapons, 0 armour** on top of the sheet as last built.
 
-From: 5etools-src 01b77a4 2026-12-05, homebrew 7ca0e8c 2026-12-06, unearthed-arcana 7c93aee 2026-11-05
+From: 5etools-src 01b77a4 2026-12-05, homebrew 4d9813b 2026-12-07, unearthed-arcana 5591f29 2026-12-07
 
-## New since the last sync (5)
+## What changed
 
-- **Magic items** (5): Chroapicosoa Fruit (MisMV2), Foiling Wedge (BndD), Portable Window (BndD), Salting Stick (BndD), Scepter Wooden Staff (BoET)
+Nothing new since the last sync.
 
 ## Bestiary
 
-5,397 creatures from 151 books. Changed books: BndD-2612, ICC, MisMV2, WoW
-
-New creatures by book: BndD-2612 +4, MisMV2 +8, WoW +1
+5,397 creatures from 151 books. Nothing changed since the last sync.
 
 ## Homebrew
 
@@ -27,8 +25,6 @@ Check them in Vault > New from 5e.tools: each shows what was wired automatically
 ## 5e.tools library (DM only)
 
 13,444 entries: Spells 1,312, Psionics 52, Classes 82, Subclasses 748, Species 242, Subspecies 142, Backgrounds 229, Feats 649, Class options 557, Other options 47, Magic & special items 4,803, Basic gear & weapons 388, Item templates 414, Item groups 155, Weapon masteries 42, Item properties 1, Vehicles 46, Vehicle upgrades 31, Actions 101, Conditions 95, Diseases 29, Statuses 5, Rules & variant rules 459, Skills 36, Senses 20, Languages 235, Deities 593, Cults 40, Boons 20, Rewards & blessings 318, Bastion facilities 70, Recipes 316, Tables 199, Decks 35, Cards 765, Objects 38, Traps 49, Hazards 81.
-
-Change since last sync: Spells +3, Subclasses +1, Backgrounds +2, Magic & special items +4
 
 2 entries could not be built (mostly homebrew that copies from a book that is not loaded).
 
