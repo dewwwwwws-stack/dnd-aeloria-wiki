@@ -92581,7 +92581,7 @@ function _sgThumbPrefs() {
 // Speed: a full glyph is a big SVG with blur filters - painting dozens of them on every list redraw lags.
 // Each thumbnail is drawn once into a small bitmap (2x for sharp screens) and the bitmap is reused, also
 // across visits (browser storage, best effort). Until its bitmap is ready a row shows an empty space.
-const _SG_PX = 52, _SG_STORE = 'sgThumbs.v1';
+const _SG_PX = 52, _SG_STORE = 'sgThumbs.v2';   // v2: thumbnails drawn before the school icons and finishes are dropped
 let _sgStore = null;
 function _sgStoreGet() {
   if (_sgStore) return _sgStore;
@@ -92604,18 +92604,23 @@ function _sgRaster(ck, svg) {
   if (_sgPending.has(ck)) return;
   _sgPending.set(ck, true);
   const im = new Image();
+  const svgUrl = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+  const put = (url, keep) => {
+    _sgThumbCache.set(ck, url); if (keep) { _sgStoreGet()[ck] = url; _sgStoreSave(); }
+    document.querySelectorAll('img.sp-glyph-thumb[data-sgk]').forEach(el => { if (el.dataset.sgk === ck) el.src = url; });
+  };
   im.onload = () => {
+    // Safari can refuse to turn an SVG into a bitmap (a "tainted" canvas): the row then shows the SVG itself,
+    // which is slower to paint but always matches the chosen layout
     try {
       const c = document.createElement('canvas'); c.width = c.height = _SG_PX;
       c.getContext('2d').drawImage(im, 0, 0, _SG_PX, _SG_PX);
-      const url = c.toDataURL('image/png');
-      _sgThumbCache.set(ck, url); _sgStoreGet()[ck] = url; _sgStoreSave();
-      document.querySelectorAll('img.sp-glyph-thumb[data-sgk]').forEach(el => { if (el.dataset.sgk === ck) el.src = url; });
-    } catch (e) {}
+      put(c.toDataURL('image/png'), true);
+    } catch (e) { put(svgUrl, false); }
     _sgPending.delete(ck);
   };
-  im.onerror = () => _sgPending.delete(ck);
-  im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+  im.onerror = () => { _sgPending.delete(ck); put(svgUrl, false); };
+  im.src = svgUrl;
 }
 const _SG_BLANK = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
 let _sgMemo = null;
@@ -104894,7 +104899,10 @@ function _sgApplyFinish(svg, school, fin) {
   let s = svg.replace(/<filter id="ssg\d+"[\s\S]*?<\/filter>/g, '').replace(/<image data-school-sigil[^>]*\/>/g, '').replace(/<g data-school-sigil[\s\S]*?<\/g>/g, '');
   const re = /<(circle|ellipse|rect|polygon)\b[^>]*fill="(?:url\(#[^)]*disc\d?\)|#[0-9a-fA-F]{6})"[^>]*\/?>(?:<\/\1>)?/g;
   const firstDisc = s.search(/fill="url\(#[^)]*disc\d?\)"/);
-  let plates = [...s.matchAll(re)].filter(m => /disc\d?\)/.test(m[0]) || (firstDisc > 0 && m.index < firstDisc && /<circle/.test(m[0]) && (+((/\br="([\d.]+)"/.exec(m[0]) || [])[1] || 0)) > 200)).map(m => m[0]);
+  // the outer plate drawn before the gradient plates: a big solid circle, or a big solid polygon (Glyphic, Pact)
+  const bigSolid = t => { if (/^<circle/.test(t)) return (+((/\br="([\d.]+)"/.exec(t) || [])[1] || 0)) > 200;
+    if (/^<polygon/.test(t)) { const xs = ((/points="([^"]+)"/.exec(t) || [])[1] || '').trim().split(/\s+/).map(q => +q.split(',')[0]); return xs.length > 2 && Math.max(...xs) - Math.min(...xs) > 400; } return false; };
+  let plates = [...s.matchAll(re)].filter(m => /disc\d?\)/.test(m[0]) || (firstDisc > 0 && m.index < firstDisc && bigSolid(m[0]))).map(m => m[0]);
   let lines = s; plates.forEach(t => { lines = lines.replace(t, t.replace(/fill="[^"]*"/, 'fill="none"')); });
   // no plate at all (Divine): lay one under the grid of dots
   if (!plates.length) { const dots = [...s.matchAll(/<circle\b[^>]*\bcx="(-?[\d.]+)"[^>]*\bcy="(-?[\d.]+)"/g)].map(m => [+m[1], +m[2]]);
@@ -104924,9 +104932,12 @@ function _sgApplyFinish(svg, school, fin) {
     if (mm) {
       defs += `<filter id="${id}-nodes" x="-50%" y="-50%" width="200%" height="200%" color-interpolation-filters="sRGB"><feColorMatrix ${mm[1].replace(/\sresult="[^"]*"/, '')} result="c"/><feComposite in="c" in2="SourceGraphic" operator="arithmetic" k2="${(1 - tint).toFixed(2)}" k3="${tint.toFixed(2)}"/></filter>`;
       // small circles drawn in a school's colour are its nodes; they move above the lines with their own filter
-      const isNode = t => { const r = +((/\br="([\d.]+)"/.exec(t) || [])[1] || 0); return r > 0 && r < 30 && /\b(fill|stroke)="#[0-9a-fA-F]{6}/.test(t); };
-      // a node's school colour is its ring (stroke); fill it with that colour so the tint shows
-      bodyLines = body.replace(/<circle\b[^>]*\/>/g, t => { if (!isNode(t)) return t;
+      const small = t => { if (/^<circle/.test(t)) { const r = +((/\br="([\d.]+)"/.exec(t) || [])[1] || 0); return r > 0 && r < 30; }
+        const pts = ((/points="([^"]+)"/.exec(t) || [])[1] || '').trim().split(/\s+/).map(q => q.split(',').map(Number)); if (pts.length < 3) return false;
+        const xs = pts.map(q => q[0]), ys = pts.map(q => q[1]); return Math.max(...xs) - Math.min(...xs) < 40 && Math.max(...ys) - Math.min(...ys) < 40; };
+      const isNode = t => small(t) && /\bstroke="#[0-9a-fA-F]{6}/.test(t);
+      // a node's school colour is its ring (stroke); fill it with that colour so the tint shows (round dots, or Glyphic's diamonds)
+      bodyLines = body.replace(/<(?:circle|polygon)\b[^>]*\/>/g, t => { if (!isNode(t)) return t;
         const sc = (/\bstroke="(#[0-9a-fA-F]{6})/.exec(t) || [])[1];
         nodes += sc ? t.replace(/\bfill="[^"]*"/, `fill="${sc}"`) : t; return ''; });
     }
@@ -104952,6 +104963,23 @@ function _sgApplyFinish(svg, school, fin) {
       const g = document.getElementById('spell-detail-glyph'); if (g) g.classList.toggle('sg-finished', cur !== 'none');
     } catch (e) {}
   };
+  window.renderSpellDetailGlyph = renderSpellDetailGlyph; }
+</script>
+<script>// ═══════════════════════════════════════════════════════════════════════
+// SPELL WINDOW ON iPHONE (step 91)
+// iPhone Safari could keep painting the previous glyph after Render, Lines or
+// Finish changed (the page is scaled with CSS zoom, and Safari does not always
+// repaint an inline SVG that is swapped in place). The drawing is now put in
+// as a brand-new element each time and its box is re-laid out.
+// ═══════════════════════════════════════════════════════════════════════
+{ const _o = renderSpellDetailGlyph; renderSpellDetailGlyph = function () {
+    const r = _o.apply(this, arguments);
+    try {
+      const g = document.getElementById('spell-detail-glyph'); if (!g) return r;
+      const old = g.querySelector('svg'); if (old) { const fresh = old.cloneNode(true); old.replaceWith(fresh); }
+      g.style.display = 'none'; void g.offsetHeight; g.style.display = '';
+    } catch (e) {}
+    return r; };
   window.renderSpellDetailGlyph = renderSpellDetailGlyph; }
 </script>
 </body>
