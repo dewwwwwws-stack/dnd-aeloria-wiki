@@ -29796,7 +29796,7 @@ function hasSpellAtkAdvantage() {
 
 function getRageDmgBonus() {
   if (!isEffectActive('rage')) return 0;
-  const barbLv = getClassLevelCount('barbarian') || getLevel();
+  const barbLv = getClassLevelCount('barbarian') || getClassLevelCount('shaman') || getLevel();   // the WoW Shaman reprints the Barbarian
   return RAGE_DAMAGE_BONUS[Math.min(barbLv, 20)] || 2;
 }
 
@@ -32507,7 +32507,7 @@ function calcSpeed() {
   // these). Previously only in the feature text and class progression
   // table, same gap Unarmored Movement had before it was wired in.
   const _umWearingHeavyArmor = !!(_umArmorData && (_umArmorData.type||'').toLowerCase() === 'heavy');
-  const barbarianLv = getClassLevelCount('barbarian');
+  const barbarianLv = getClassLevelCount('barbarian') || getClassLevelCount('shaman');
   const fastMovementBonus = (barbarianLv >= 5 && !_umWearingHeavyArmor) ? 10 : 0;
   const rangerLv = getClassLevelCount('ranger');
   const rovingActive = rangerLv >= 6 && !_umWearingHeavyArmor;
@@ -34356,7 +34356,7 @@ window.syncRacialResistances = syncRacialResistances;
 function toggleRageActive() {
   if (!currentChar) return;
   const level = getLevel();
-  const barbLv = getClassLevelCount('barbarian') || 0;
+  const barbLv = getClassLevelCount('barbarian') || getClassLevelCount('shaman') || 0;
   const maxByLevel = [0,2,2,3,3,3,4,4,4,4,4,4,5,5,5,5,5,6,6,6,6];
   const max = maxByLevel[Math.min(barbLv, 20)] || 0;
   const used = parseInt(currentChar.resources?.rage) || 0;
@@ -99141,11 +99141,33 @@ let _vaultSync = {};               // books the DM ticked "Add to the sheet" (of
 function vaultSourceOf(def) { if (!def) return 'Unknown'; if (def.homebrew) return 'Homebrew'; const s = def.source || 'Unknown', P = VAULT_SRC_PARTS[s]; return (P && def.name && P[String(def.name).toLowerCase()]) || s; }
 // a list saved before a book was split into its parts (D&D Beyond Drops) approved the whole book: count that as every part
 const VAULT_UA_LEGACY = ['XUA25PU', 'XUA25P', 'XUA25ApS', 'XUA25ArS', 'XUA26MS', 'XUA26UO', 'XUA26VO', 'XUA26VO2', 'XUA26VOU'];
+// a new dated part (next month's Drop, "BndD-2612") the sheet was built without: known from the sync's book lists
+const _V_MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+function _vPartParent(a) {
+  const m = VAULT_SRC_META[a]; if (m && m[2]) return m[2];
+  const x = /^(.+)-(\d\d)(\d\d)$/.exec(String(a || '')); return x && VAULT_SRC_PARTS[x[1]] ? x[1] : null;
+}
+function _vLearnParts(keys, names) {
+  let n = 0;
+  (keys || []).forEach(a => {
+    if (VAULT_SRC_META[a]) { const m = VAULT_SRC_META[a]; if (m[3] === '' && names && names[a]) m[0] = names[a]; return; } const P = _vPartParent(a); if (!P) return;
+    const x = /-(\d\d)(\d\d)$/.exec(a), pm = VAULT_SRC_META[P] || [P, 'partnered'];
+    VAULT_SRC_META[a] = [(names && names[a]) || `${pm[0]} (${_V_MON[+x[2] - 1] || x[2]} 20${x[1]})`, pm[1], P, ''];
+    n++;
+  });
+  if (n) { _vSrcPartsCompat(_vaultSources && _vaultSources.approved); const was = JSON.stringify(_vaultSync); _vSrcPartsCompat(_vaultSync);
+    // an open Vault page redraws, so a new part's cards lose a "DM only" tag drawn before the part was known
+    try { const root = document.getElementById('vault-root'); if (typeof _V !== 'undefined' && root && root.style.display !== 'none') { _V.rows = {}; _V.peekRows = {}; _V.srcDraft = null; vaultDraw('keep'); } } catch (e) {}
+    return was !== JSON.stringify(_vaultSync); }
+  return false;
+}
+// a part of a ticked book is ticked too unless the DM unticked that part (saved as false), so next month's Drop
+// arrives switched on wherever the earlier ones are
 function _vSrcPartsCompat(L) {
   if (!L) return L;
   for (const parent of Object.keys(VAULT_SRC_PARTS)) {
     const parts = Object.keys(VAULT_SRC_META).filter(a => (VAULT_SRC_META[a] || [])[2] === parent);
-    if (L[parent] && parts.length && !parts.some(a => a in L)) parts.forEach(a => { L[a] = true; });
+    if (L[parent]) parts.forEach(a => { if (!(a in L)) L[a] = true; });
   }
   // a list saved before Unearthed Arcana was split into its packets had one "UA" tick: count it as every packet the sheet's own UA content now sits in
   if (L.UA) VAULT_UA_LEGACY.forEach(a => { if (!(a in L)) L[a] = true; });
@@ -99176,7 +99198,7 @@ async function vaultSaveSources(approved, sync, excluded) {
   const hide = Object.fromEntries(Object.entries(_vaultHide || {}).filter(([, h]) => h && Object.values(h).some(Boolean)));
   // excluded: undefined keeps the current mode; null = "only the ticked books"; {book: true} = "every book except these"
   const ex = excluded !== undefined ? excluded : (_vaultSources && _vaultSources.mode === 'exclude' ? _vaultSources.excluded : null);
-  const appr = approved ? Object.fromEntries(Object.keys(approved).filter(k => approved[k]).map(k => [k, true])) : null;   // (an exclude-mode list: its ticked books, which older copies of the sheet read)
+  const appr = approved ? Object.fromEntries(Object.keys(approved).filter(k => approved[k] || (approved[k] === false && _vPartParent(k))).map(k => [k, !!approved[k]])) : null;   // a part unticked under a ticked book stays false   // (an exclude-mode list: its ticked books, which older copies of the sheet read)
   const body = Object.assign(appr ? { approved: appr } : {}, appr && ex ? { mode: 'exclude', excluded: ex } : {}, Object.keys(_vaultSync).length ? { sync: _vaultSync } : {}, Object.keys(hide).length ? { hide } : {}, Object.keys(_vaultRemoved || {}).length ? { removed: _vaultRemoved } : {});
   try { await GH.putFile(VAULT_SRC_FILE, body, _vaultSourcesSHA); }
   catch (e) {
@@ -99229,7 +99251,8 @@ function vaultSourceName(s) { if (VAULT_SRC_META[s]) return VAULT_SRC_META[s][0]
 // every homebrew and playtest book (names and counts, no contents): chars/_5etools_books.json, from the weekly sync.
 // A homebrew book's contents are stored by the sync only once the DM approves it (either list).
 const _VC = { books: null, tried: false };
-function _vCatLoad() { if (_VC.tried) return; _VC.tried = true; GH.getFile('_5etools_books.json').then(x => { _VC.books = (x.content && x.content.books) || {}; if (_V.tab === 'sources') { _V.srcDraft = null; vaultDraw('keep'); } }).catch(() => { setTimeout(() => { _VC.tried = false; }, 60000); }); }   // not there yet (first sync still running): try again in a minute
+function _vCatLoad() { if (_VC.tried) return; _VC.tried = true; GH.getFile('_5etools_books.json').then(x => { _VC.books = (x.content && x.content.books) || {};
+    try { if (_vLearnParts(Object.keys(_VC.books), Object.fromEntries(Object.entries(_VC.books).map(([a, b]) => [a, b && b[0]]))) && typeof spLoad === 'function') spLoad(true); } catch (e) {} if (_V.tab === 'sources') { _V.srcDraft = null; vaultDraw('keep'); } }).catch(() => { setTimeout(() => { _VC.tried = false; }, 60000); }); }   // not there yet (first sync still running): try again in a minute
 // a sync finished: forget the indexes and book list read so far, so the new ones are read (Sources, Bestiary, 5e.tools, new for the sheet)
 function vaultAfterSync() {
   _VC.tried = false; _VC.books = null;
@@ -100455,14 +100478,14 @@ async function vaultSrcSave(reset) {
   const st = document.getElementById('vt-src-status'); if (st) st.textContent = 'Saving…';
   try {
     if (_V.srcMode === 'sync') {
-      const was = _vOnNow(); const sy = {}; Object.keys(_V.srcDraft || {}).forEach(s => { if (_V.srcDraft[s] && !_vSrcOfficial(s)) sy[s] = true; }); Object.keys(_vaultSync || {}).forEach(s => { if (_vaultSync[s] && s !== 'UA' && !(s in (_V.srcDraft || {}))) sy[s] = true; });
+      const was = _vOnNow(); const sy = {}; Object.keys(_V.srcDraft || {}).forEach(s => { if (_V.srcDraft[s] && !_vSrcOfficial(s)) sy[s] = true; else if (!_V.srcDraft[s] && _vPartParent(s) && _V.srcDraft[_vPartParent(s)]) sy[s] = false; }); Object.keys(_vaultSync || {}).forEach(s => { if (_vaultSync[s] && s !== 'UA' && !(s in (_V.srcDraft || {}))) sy[s] = true; });
       await vaultSaveSources(_vaultSources ? _vaultSources.approved : null, sy); _V.srcDraft = null;
       if (typeof spLoad === 'function') await spLoad(true);
       const pend = _vPending(a => (!!sy[a] || !!(_vaultSources && _vaultSources.approved && _vaultSources.approved[a])) && !was.has(a));
       vaultDraw(); const s2 = document.getElementById('vt-src-status'); if (s2) s2.textContent = pend.length ? `Saved. ${_vFetchMsg(pend)}` : 'Saved. Their new entries are in the sheet now (other sheets within 30 minutes).';
       return;
     }
-    const was = _vOnNow(); const ap = {}; Object.keys(_V.srcDraft || {}).forEach(s => { if (_V.srcDraft[s]) ap[s] = true; });
+    const was = _vOnNow(); const ap = {}; Object.keys(_V.srcDraft || {}).forEach(s => { if (_V.srcDraft[s]) ap[s] = true; else if (_vPartParent(s) && _V.srcDraft[_vPartParent(s)]) ap[s] = false; });
     let ex = null;
     if (!reset && _V.srcExMode === 'exclude') { ex = {}; Object.keys(_V.srcDraft || {}).forEach(s => { if (!_V.srcDraft[s] && !vaultExtraBrew(s)) ex[s] = true; });
       if (_vaultSources && _vaultSources.excluded) Object.keys(_vaultSources.excluded).forEach(s => { if (!(s in (_V.srcDraft || {}))) ex[s] = true; }); }   // excluded books not on the page stay excluded
@@ -100475,7 +100498,7 @@ async function vaultSrcSave(reset) {
 }
 function vaultSrcReset() { return vaultSrcSave(true); }
 // newly approved homebrew: its contents are not stored yet, so start the sync (it fetches only approved books)
-function _vOnNow() { return new Set([...Object.keys((_vaultSources && _vaultSources.approved) || {}), ...Object.keys(_vaultSync || {})]); }   // books on (either list) before a save
+function _vOnNow() { const A = (_vaultSources && _vaultSources.approved) || {}, S = _vaultSync || {}; return new Set([...Object.keys(A).filter(k => A[k]), ...Object.keys(S).filter(k => S[k])]); }   // books on (either list) before a save
 function _vFetchMsg(pend) {
   const n = pend.length, what = n === 1 ? vaultSourceName(pend[0]) : `${n} newly approved homebrew books`;
   if (typeof syncRunNow === 'function' && !(typeof _SYNC !== 'undefined' && _SYNC.busy)) { try { syncRunNow(); } catch (e) {} return `${what}: contents arrive with the 5e.tools sync, which is starting now (a few minutes; progress below).`; }
@@ -100799,6 +100822,8 @@ async function spLoad(force) {
   try {
     try { if (typeof vaultLoadSources === 'function') await vaultLoadSources(); } catch (e) {}
     _SP.idx = (await GH.getFile(SP_DIR + '/index.json')).content;
+    // books in the index the sheet was built without (next month's D&D Beyond Drop): a part of a ticked book is ticked too
+    try { if (typeof _vLearnParts === 'function') _vLearnParts([...new Set(Object.values(_SP.idx.kinds || {}).flatMap(k => Object.keys(k.counts || {})))]); } catch (e) {}
     const want = [];
     const mine = new Set(Object.values((typeof currentChar !== 'undefined' && currentChar && currentChar.imports_5e) || {}));
     for (const [kind, ki] of Object.entries(_SP.idx.kinds || {})) for (const f of ki.files || []) if ((f.g === 'o' || (f.b || []).some(a => spBookOn(a) || mine.has(a))) && (!_SP.files[f.f] || _SP.files[f.f].h !== f.h)) want.push([kind, f]);
@@ -100832,12 +100857,16 @@ function _spApply() {
   const c = typeof currentChar !== 'undefined' ? currentChar : null, uses = _spUses(c);
   // the newest printing wins among the books in use
   const _rm = x => typeof vaultIsRemoved === 'function' && vaultIsRemoved(x.kind, x.e);   // the DM took it off the sheet (Sources > Removed)
-  const on = new Set(all.filter(x => spBookOn(x.e._b) && !_rm(x)).map(x => x.e._k));
+  // what is on, by key and by the shorter name 5e.tools' reprint links use ("Mystic Brews|Monk" for "Warrior of Mystic Brews")
+  const _rpAlias = x => { const k = String(x.e._k || '').split('|'), kind = k[0], nm = k[1] || '', cls = kind === 'subclass' ? k[k.length - 1] : '';
+    const short = nm.replace(/^(warrior|way|path|circle|oath|college|school|domain|order|conclave|archetype|tradition|patron|bloodline)\s+of\s+(the\s+)?/, '').replace(/\s+(domain|patron|sorcery)$/, '');
+    return [x.e._k, `${kind}|${nm}|${cls}`, `${kind}|${short}|${cls}`].map(a => a.replace(/\|$/, '')); };
+  const on = new Set(all.filter(x => spBookOn(x.e._b) && !_rm(x)).flatMap(_rpAlias));
   let changed = 0; const rows = [], off = [], mine = {};
   // decide first: a name another book still supplies is not taken out by a switched-off book's entry of the same name
   const dec = all.map(x => { const id = _spId(x.kind, x.e), uk = x.kind + '|' + id; const use = spBookOn(x.e._b) && !_rm(x) && !(x.e._rp && on.has(x.e._rp));
     // a character keeps what it took from a book the DM has since switched off (flagged ⚠ on its sheet)
-    const keep = !use && uses.has(uk) && !(x.e._rp && on.has(x.e._rp)); return { x, id, uk, use, keep }; });
+    const keep = !use && uses.has(uk); return { x, id, uk, use, keep }; });   // (a character that took the older printing keeps it, flagged)
   const claimed = new Set(dec.filter(d => d.use).map(d => d.uk));
   dec.forEach(d => { if (d.keep && claimed.has(d.uk)) d.keep = false; });   // in use from a book that is on: no flag
   dec.forEach(d => { if (d.keep) claimed.add(d.uk); });
@@ -103224,7 +103253,7 @@ window.w5AsiToggle = w5AsiToggle; window.w5AsiPick = w5AsiPick;
       const s = String(sub || '').toLowerCase().trim(), c = String(cls || '').toLowerCase().trim();
       if (c === 'warrior' && s === 'battle master') d.push(..._gsc('fighter', 'battle master', lv));
       if (c === 'evoker' && s === 'draconic sorcery') d.push(..._gsc('sorcerer', 'draconic sorcery', lv).filter(x => x.id === 'draconic_affinity'));
-      if (c === 'monk' && s === 'warrior of mystic brews' && lv >= 3) d.push({ id: 'w5_brews_skill', label: 'Bonus Proficiencies - Skill (only if you already had Performance)', minLevel: 3, type: 'skill-select', count: 1,
+      if (c === 'monk' && s === 'warrior of mystic brews' && lv >= 3) d.push({ id: 'w5_brews_skill', label: 'Bonus Proficiencies - Skill (used only if you already had Performance)', minLevel: 3, type: 'skill-select', count: 1,
         pool: ['Acrobatics', 'Athletics', 'History', 'Insight', 'Religion', 'Stealth'], desc: 'You gain proficiency in the Performance skill, or if you already have it, in one skill of your choice from the skills available to Monks at level 1. You also gain proficiency with Brewer\'s Supplies.', wires: ['skill_prof'] });
       if (c === 'cleric' && s === 'strength domain (psa)') d.push({ id: 'w5_strength_skill', label: 'Acolyte of Strength - Skill', minLevel: 1, type: 'skill-select', count: 1,
         pool: ['Animal Handling', 'Athletics', 'Nature', 'Survival'], desc: 'You gain proficiency in one of the following skills of your choice: Animal Handling, Athletics, Nature, or Survival.', wires: ['skill_prof'] });
@@ -103238,7 +103267,7 @@ window.w5AsiToggle = w5AsiToggle; window.w5AsiPick = w5AsiPick;
     const out = _ace.apply(this, arguments);
     try { if (currentChar) {
       if (!currentChar._autoSkillProfs) currentChar._autoSkillProfs = [];
-      ['w5_brews_skill', 'w5_strength_skill'].forEach(id => { const v = currentChar.class_choices && currentChar.class_choices[id];
+      ['w5_strength_skill'].forEach(id => { const v = currentChar.class_choices && currentChar.class_choices[id];
         (Array.isArray(v) ? v : v ? [v] : []).forEach(name => { const sk = SKILLS.find(x => x.name === name);
           if (sk && !currentChar.skill_profs[sk.key]) { currentChar.skill_profs[sk.key] = true; currentChar._autoSkillProfs.push(sk.key); } }); });
     } } catch (x) {}
@@ -103809,6 +103838,386 @@ let _cmRecalcBusy = false;
     } finally { _cmRecalcBusy = false; }
     return out; };
   window.recalcAll = recalcAll; }
+</script>
+<script>// ═══════════════════════════════════════════════════════════════════════
+// WARRIOR OF MYSTIC BREWS (Monk, World of Warcraft) - wired (step 85, 8 Dec 2026)
+// The World of Warcraft reprint of Way of the Drunken Master.
+//  - Bonus Proficiencies: Performance (or a Monk skill of your choice if you
+//    already had it) and Brewer's Supplies.
+//  - Mystic Brew (level 6): make a beverage after a rest, drink it, and its
+//    benefits apply - Heavenly Spirit's two resistances, Refreshing Dip's dice
+//    pool (Resources), Cinnamon Dragon's breath (Action), Blue Lightning,
+//    Drunkard's Luck (Heroic Inspiration), Stumbling Monk. Enhancing spends 1
+//    Focus Point; Master Brewer (17) mixes two options. A rest ends it.
+//  - Quick Play: Drunken Technique, Redirect Attack, Intoxicated Frenzy and the
+//    brew's effects sit in Action / Bonus Action / Reaction where they're used,
+//    plus a Mystic Brew card to make and drink the beverage.
+// ═══════════════════════════════════════════════════════════════════════
+const BREW_SUB = 'monk/warrior of mystic brews';
+const _bwE = s => String(s ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+const BREW_OPTS = [
+  { id: 'cinnamon_dragon', name: 'Cinnamon Dragon', lv: 6, short: 'Magic action: 30-ft Cone of toxic flames' },
+  { id: 'heavenly_spirit', name: 'Heavenly Spirit', lv: 6, short: 'Resistance to two of Cold, Necrotic, Psychic, Radiant' },
+  { id: 'refreshing_dip', name: 'Refreshing Dip', lv: 6, short: 'Pool of Martial Arts dice to add when you regain HP' },
+  { id: 'blue_lightning', name: 'Blue Lightning', lv: 11, short: 'An Unarmed Strike as part of most Reactions' },
+  { id: 'drunkards_luck', name: "Drunkard's Luck", lv: 11, short: 'Heroic Inspiration, and give it to yourself on a check or save' },
+  { id: 'stumbling_monk', name: 'Stumbling Monk', lv: 11, short: 'Patient Defense after another Bonus Action' }
+];
+const BREW_RES = ['Cold', 'Necrotic', 'Psychic', 'Radiant'];
+
+function brewLevel() {
+  if (!currentChar || typeof getAllClasses !== 'function') return 0;
+  const e = getAllClasses().find(x => String(x.class || '').toLowerCase().trim() === 'monk' && /mystic brews/i.test(x.subclass || ''));
+  return e ? (e.levels || []).length || (getAllClasses().length === 1 ? getLevel() : 0) : 0;
+}
+function brewState() { return (currentChar && currentChar._brew) || null; }
+function brewActive(id) { const s = brewState(); return !!(s && s.drunk && (s.opts || []).includes(id) && brewLevel() >= 6); }
+window.brewActive = brewActive; window.brewLevel = brewLevel;
+function _brewDie() { const lv = brewLevel(); return (typeof MONK_MARTIAL_DIE !== 'undefined' ? MONK_MARTIAL_DIE[Math.min(lv, 20)] : 0) || 6; }
+function _brewDC() { const ab = getAbilities(); return 8 + abilityMod(ab.wis) + getProf(); }
+function _brewDipMax() { const ab = getAbilities(); return Math.max(0, abilityMod(ab.wis) + Math.floor(brewLevel() / 2)); }
+function _brewAfter() {
+  try { _brewDefenses(); } catch (e) {}
+  try { renderResourceTracker(); } catch (e) {}
+  try { if (typeof recalcAll === 'function') recalcAll(); } catch (e) {}
+  try { if (document.getElementById('page-quickplay')?.classList.contains('active')) { const y = window.scrollY; renderQuickPlay(); window.scrollTo(0, y); } } catch (e) {}
+  if (typeof debouncedSave === 'function') debouncedSave();
+}
+
+// ── fixed grants: Performance (or the choice) and Brewer's Supplies ──
+try { if (typeof SUBCLASS_FIXED_GRANTS !== 'undefined') SUBCLASS_FIXED_GRANTS[BREW_SUB] = [{ lv: 3, skill: 'performance', orChoice: 'w5_brews_skill' }]; } catch (e) {}
+try { if (typeof CLASS_TOOL_GRANTS !== 'undefined') CLASS_TOOL_GRANTS[BREW_SUB] = ["Brewer's Supplies"]; } catch (e) {}
+// Refreshing Dip's pool: only while that beverage is in effect
+try { if (typeof PHB_SUBCLASS_RESOURCES !== 'undefined') PHB_SUBCLASS_RESOURCES[BREW_SUB] = [
+  { id: 'sc_brews_dip', name: 'Refreshing Dip', featureName: 'Mystic Brew', type: 'formula', maxFormula: "(typeof brewActive === 'function' && brewActive('refreshing_dip')) ? Math.max(0, wis_mod + Math.floor(level / 2)) : 0", recovery: 'long rest', minLevel: 6,
+    desc: 'Mystic Brew (Refreshing Dip): whenever you regain Hit Points, you can expend and roll one of these Martial Arts dice to regain that many more. The pool refills when you drink a new Refreshing Dip.' }]; } catch (e) {}
+
+// ── the beverage: make, drink, finish ──
+function brewMake(opts, enhance) {
+  if (!currentChar || window._previewMode) return;
+  const lv = brewLevel(); if (lv < 6) return;
+  const max = lv >= 17 ? 2 : 1;
+  opts = [...new Set((opts || []).filter(id => BREW_OPTS.some(o => o.id === id && o.lv <= lv)))].slice(0, max);
+  if (!opts.length) { if (typeof toast === 'function') toast('Pick a beverage first', 'error'); return; }
+  const prev = brewState() || {};
+  currentChar._brew = { opts, resist: (prev.resist || []).slice(0, 2), long: false, drunk: false, made: Date.now() };
+  if (enhance) brewEnhance(true);
+  _brewAfter();
+}
+function brewEnhance(on) {
+  const s = brewState(); if (!s) return;
+  if (on && !s.long) {
+    const row = (window._pdfResourceRows || []).find(r => r.id === 'focus_points');
+    const used = parseInt((currentChar.resources || {}).focus_points, 10) || 0, max = row ? row.max : null;
+    if (max != null && used >= max) { if (typeof toast === 'function') toast('No Focus Points left', 'error'); return; }
+    currentChar.resources = currentChar.resources || {}; currentChar.resources.focus_points = used + 1;
+    s.long = true;
+  } else if (!on && s.long) { currentChar.resources.focus_points = Math.max(0, (parseInt(currentChar.resources.focus_points, 10) || 0) - 1); s.long = false; }
+  _brewAfter();
+}
+function brewDrink() {
+  const s = brewState(); if (!s || s.drunk) return;
+  s.drunk = Date.now();
+  currentChar.resources = currentChar.resources || {};
+  if (s.opts.includes('refreshing_dip')) currentChar.resources.sc_brews_dip = 0;     // a fresh pool
+  if (s.opts.includes('drunkards_luck')) currentChar.resources.heroic_inspiration = 0; // you have Heroic Inspiration
+  _brewAfter();
+  if (typeof toast === 'function') toast(`${s.opts.map(id => BREW_OPTS.find(o => o.id === id).name).join(' + ')}: in effect for ${s.long ? '8 hours' : '1 hour'}`);
+}
+function brewEnd() { if (!currentChar) return; delete currentChar._brew; _brewAfter(); }
+function brewSetResist(i, v) { const s = brewState(); if (!s) return; s.resist = s.resist || []; s.resist[i] = v; s.resist = s.resist.slice(0, 2); _brewAfter(); }
+Object.assign(window, { brewMake, brewEnhance, brewDrink, brewEnd, brewSetResist });
+
+// a rest ends the beverage (it vanishes); a Long or Short Rest is also when you can make the next one
+['doShortRest', 'doLongRest'].forEach(n => { const f = window[n]; if (typeof f !== 'function') return;
+  window[n] = function () { const had = !!brewState(); const r = f.apply(this, arguments);
+    try { if (had) { delete currentChar._brew; _brewAfter(); } if (brewLevel() >= 6 && typeof toast === 'function') setTimeout(() => toast('Mystic Brew: you can make a beverage now (Brewer\'s Supplies)'), 400); } catch (e) {}
+    return r; }; });
+
+// Heavenly Spirit's resistances (only while it's in effect)
+function _brewDefenses() {
+  if (!currentChar) return;
+  const ds = currentChar.damageStates = currentChar.damageStates || {};
+  const want = {}, labels = [];
+  if (brewActive('heavenly_spirit')) (brewState().resist || []).filter(Boolean).forEach(t => { const k = t.toLowerCase(); want[k] = 'resistant'; labels.push({ type: k, label: 'Mystic Brew (Heavenly Spirit)' }); });
+  const prev = currentChar._brewDmgAuto || {};
+  Object.keys(prev).forEach(t => { if (!want[t] && ds[t] === 'resistant') delete ds[t]; });
+  const claimed = {};
+  Object.keys(want).forEach(t => { if (prev[t] || !ds[t]) { ds[t] = 'resistant'; claimed[t] = 'resistant'; } });
+  if (Object.keys(claimed).length) currentChar._brewDmgAuto = claimed; else delete currentChar._brewDmgAuto;
+  if (typeof setResistanceSourceLabels === 'function') { try { setResistanceSourceLabels('brew', labels); } catch (e) {} }
+  try { if (typeof renderResistances === 'function') renderResistances(); if (typeof renderResistSummary === 'function') renderResistSummary(); } catch (e) {}
+}
+{ const _ssr = syncSubclassResistances; syncSubclassResistances = function () { const r = _ssr.apply(this, arguments); try { _brewDefenses(); } catch (e) {} return r; }; window.syncSubclassResistances = syncSubclassResistances; }
+
+// ── the Mystic Brew panel (Quick Play card and Main Sheet > Resources) ──
+function brewPanelHTML(compact) {
+  const lv = brewLevel(); if (lv < 6) return '';
+  const s = brewState(), max = lv >= 17 ? 2 : 1;
+  const avail = BREW_OPTS.filter(o => o.lv <= lv);
+  const name = id => (BREW_OPTS.find(o => o.id === id) || {}).name || id;
+  let h = '<div class="bw-panel">';
+  if (s) {
+    h += `<div class="bw-now"><b>${_bwE(s.opts.map(name).join(' + '))}</b> <span class="qp-dim">${s.drunk ? `in effect · ${s.long ? '8 hours (enhanced)' : '1 hour'}` : 'made, not drunk yet'}</span></div>`;
+    if (s.opts.includes('heavenly_spirit')) {
+      h += '<div class="bw-row">Resistances: ' + [0, 1].map(i => `<select class="info-input bw-sel" onchange="brewSetResist(${i}, this.value)"><option value="">- pick -</option>${BREW_RES.filter(t => t === (s.resist || [])[i] || !(s.resist || []).includes(t)).map(t => `<option${t === (s.resist || [])[i] ? ' selected' : ''}>${t}</option>`).join('')}</select>`).join(' ') + '</div>';
+    }
+    h += '<div class="bw-row">' + (s.drunk ? '' : `<button class="btn-primary" onclick="brewDrink()">Drink it (1 minute)</button> `)
+      + (!s.drunk ? `<label class="bw-chk"><input type="checkbox" ${s.long ? 'checked' : ''} onchange="brewEnhance(this.checked)"> Enhance: 8 hours (1 Focus Point)</label> ` : '')
+      + `<button class="tbtn" onclick="brewEnd()">${s.drunk ? 'Effect ended' : 'Pour it out'}</button></div>`;
+  } else {
+    h += `<div class="qp-dim" style="margin-bottom:4px">After a Short or Long Rest, holding Brewer's Supplies: make one beverage${max > 1 ? ' with two different options (Master Brewer)' : ''}. Only you benefit; it vanishes at your next rest.</div>`;
+    h += `<div class="bw-opts">${avail.map(o => `<label class="bw-opt"><input type="${max > 1 ? 'checkbox' : 'radio'}" name="bw-pick${compact ? '-c' : ''}" value="${o.id}" onchange="if(this.type==='checkbox'){const L=[...this.closest('.bw-opts').querySelectorAll('input:checked')];if(L.length>${max})this.checked=false;}"><b>${_bwE(o.name)}</b> <span class="qp-dim">${_bwE(o.short)}</span></label>`).join('')}</div>`;
+    h += `<div class="bw-row"><label class="bw-chk"><input type="checkbox" class="bw-enh"> Enhance: 8 hours (1 Focus Point)</label>
+      <button class="btn-primary" onclick="const p=this.closest('.bw-panel');brewMake([...p.querySelectorAll('.bw-opts input:checked')].map(x=>x.value), p.querySelector('.bw-enh').checked)">Make it</button></div>`;
+  }
+  return h + '</div>';
+}
+window.brewPanelHTML = brewPanelHTML;
+{ const _rrt = renderResourceTracker; renderResourceTracker = function () {
+    const r = _rrt.apply(this, arguments);
+    try { const body = document.getElementById('resource-tracker-body'); const h = brewPanelHTML(false);
+      if (body && h) body.insertAdjacentHTML('afterbegin', `<div class="bw-wrap"><div class="bw-title">Mystic Brew</div>${h}</div>`); } catch (e) {}
+    return r; };
+  window.renderResourceTracker = renderResourceTracker; }
+
+// ── Quick Play: each part where it is used ──
+function _brewQpItem(name, meta, text, feature) {
+  return `<div class="qp-item bw-qp"><div class="qp-name"><span class="qp-feat" onclick="openClassFeatureInfoModal('monk','${_bwE(feature || name).replace(/'/g, "\\'")}','${BREW_SUB}')">${_bwE(name)}</span>${meta ? `<span class="qp-dim"> ${meta}</span>` : ''}</div><div class="qp-text">${text}</div></div>`;
+}
+{ const _rqp = renderQuickPlay; renderQuickPlay = function () {
+    const out = _rqp.apply(this, arguments);
+    try {
+      const lv = brewLevel(), body = document.getElementById('qp-body'); if (!lv || !body) return out;
+      // the sheet's own guesses (by keywords) for these features come out; they go back in below, in the right place
+      body.querySelectorAll('.qp-item:not(.bw-qp)').forEach(it => { const f = it.querySelector(`.qp-feat[onclick*="${BREW_SUB}"]`);
+        if (f && /Intoxicated Frenzy|Mystic Brew|Wizened Brewer|Master Brewer|Tipsy Sway|Drunken Technique|Enhancing a Magical Beverage/.test(f.textContent)) it.remove(); });
+      const dc = _brewDC(), d = _brewDie(), s = brewState();
+      const card = id => body.querySelector('#qp-c-' + id + ' .qp-cb');
+      const add = (id, html, after) => { const c = card(id); if (!c) return; const a = after && [...c.querySelectorAll('.qp-item')].find(x => after.test(x.querySelector('.qp-name')?.textContent || ''));
+        if (a) a.insertAdjacentHTML('afterend', html); else c.insertAdjacentHTML('beforeend', html); };
+      // Action
+      if (brewActive('cinnamon_dragon')) add('action', _brewQpItem('Cinnamon Dragon', 'Magic action · Mystic Brew',
+        `Exhale toxic flames in a 30-foot Cone. Each creature in it makes a <b>DC ${dc} Dexterity</b> save: on a failure <span class="dr-dice" data-expr="4d${d}" data-kind="damage" data-label="Cinnamon Dragon (Fire)">4d${d}</span> Fire damage and the Poisoned condition until the end of its next turn; on a success, half damage only.`, 'Mystic Brew'));
+      // Bonus Action
+      add('bonus-action', _brewQpItem('Drunken Technique', 'with Patient Defense',
+        'When you spend a Focus Point on Patient Defense, your Speed increases by 10 feet until the end of the turn, and you can make one Unarmed Strike right after the Bonus Action.', 'Drunken Technique'), /Patient Defense/);
+      if (lv >= 17) add('bonus-action', _brewQpItem('Intoxicated Frenzy', 'after Patient Defense',
+        `Right after Patient Defense, move up to your Speed. Whenever you enter a space within 5 feet of a creature, you can make an Unarmed Strike against it (each creature once per turn); on a hit it makes a <b>DC ${dc} Dexterity</b> save or has the Prone condition.`, 'Intoxicated Frenzy'), /Drunken Technique/);
+      if (brewActive('stumbling_monk')) add('bonus-action', _brewQpItem('Stumbling Monk', 'Mystic Brew',
+        'When you take a Bonus Action other than Patient Defense, you can also use Patient Defense immediately after it.', 'Wizened Brewer'));
+      // Reaction
+      if (lv >= 6) add('reaction', _brewQpItem('Redirect Attack', 'Reaction · 1 Focus Point',
+        'When an enemy misses you with a melee attack roll, cause that attack to hit one creature of your choice, other than the attacker, that you can see within 5 feet of you.', 'Tipsy Sway'));
+      if (brewActive('blue_lightning')) add('reaction', _brewQpItem('Blue Lightning', 'Mystic Brew',
+        'Whenever you take a Reaction that isn\'t an Opportunity Attack or casting a spell, you can make one Unarmed Strike as part of it.', 'Wizened Brewer'));
+      // Other: Leap to Your Feet
+      if (lv >= 6) add('other-limited-abilities', _brewQpItem('Leap to Your Feet', 'Tipsy Sway', 'When you have the Prone condition, you can stand up by spending 5 feet of movement.', 'Tipsy Sway'));
+      if (brewActive('drunkards_luck')) add('other-limited-abilities', _brewQpItem("Drunkard's Luck", 'Mystic Brew', 'You can give yourself Heroic Inspiration when you make an ability check or saving throw without it.', 'Wizened Brewer'));
+      if (brewActive('heavenly_spirit')) add('other-limited-abilities', _brewQpItem('Heavenly Spirit', 'Mystic Brew', `Resistance to ${(s.resist || []).filter(Boolean).join(' and ') || '(pick two types on the Mystic Brew card)'} damage.`, 'Mystic Brew'));
+      // the Mystic Brew card
+      if (lv >= 6) {
+        const host = body.querySelector('.qp-mainB') || body;
+        const shut = typeof _qpShut === 'function' ? _qpShut() : {};
+        const sub = s ? (s.drunk ? 'in effect' : 'made, not drunk') : 'none made';
+        host.insertAdjacentHTML('afterbegin', `<div class="qp-card${shut['mystic-brew'] ? ' qp-shut' : ''}" id="qp-c-mystic-brew"><div class="qp-h" onclick="qpToggleCard('mystic-brew')" title="Tap to fold or unfold"><span class="qp-ht">Mystic Brew</span><span class="qp-hs">${sub}</span></div><div class="qp-cb">${brewPanelHTML(true)}</div></div>`);
+      }
+    } catch (e) { console.warn('[mystic brews]', e); }
+    return out; };
+  window.renderQuickPlay = renderQuickPlay; }
+
+(function () { const st = document.createElement('style'); st.textContent = `
+.bw-panel{font-size:12.5px}
+.bw-now{margin-bottom:6px}
+.bw-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:6px 0}
+.bw-opts{display:grid;gap:4px;margin:4px 0}
+.bw-opt{display:flex;gap:6px;align-items:baseline;cursor:pointer}
+.bw-chk{display:flex;gap:5px;align-items:center;cursor:pointer;font-size:12px;color:var(--text2)}
+.bw-sel{width:auto;padding:3px 6px}
+.bw-wrap{border:1px solid var(--border);border-radius:var(--radius);padding:8px 10px;margin-bottom:10px;background:var(--bg3)}
+.bw-title{font-family:var(--font-label);font-size:10px;font-weight:600;letter-spacing:.8px;text-transform:uppercase;color:var(--text3);margin-bottom:4px}
+`; document.head.appendChild(st); })();
+</script>
+<script>// ═══════════════════════════════════════════════════════════════════════
+// 5E.TOOLS WIRING, 8 Dec 2026 export (step 86)
+//  - Circle of Vermin (Druid, D&D Beyond Drops Dec 2026): swarm familiars on
+//    the Companion tab (Swarm of Bats / Piranhas / Rats with Biting Menace,
+//    Underfoot, Greater Vigor, Vile Bites, Biting Assault), Vermin Protectors
+//    in Quick Play with Infectious Bites and Swarm Defense's resistances.
+//  - Path of the World Tree (Barbarian, and the WoW Shaman's copy): Vitality
+//    Surge's temporary HP when Rage starts, and the rest in Quick Play.
+//  - Bariaur: its skill choice and Stable Stance. Upper Planes Pact: Radiant
+//    resistance. Elysium Diplomat: two languages.
+//  - Warrior of Mystic Brews (block 71) marked as wired.
+// ═══════════════════════════════════════════════════════════════════════
+const _w6E = s => String(s ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+function _w6Sub(cls, re) {
+  if (!currentChar || typeof getAllClasses !== 'function') return 0;
+  const e = getAllClasses().find(x => cls.includes(String(x.class || '').toLowerCase().trim()) && re.test(x.subclass || ''));
+  return e ? (e.levels || []).length || (getAllClasses().length === 1 ? getLevel() : 0) : 0;
+}
+const _w6Vermin = () => _w6Sub(['druid'], /vermin/i);
+const _w6Tree = () => _w6Sub(['barbarian', 'shaman'], /world tree/i);
+function _w6DC(ab) { const a = getAbilities(); return 8 + abilityMod(a[ab]) + getProf(); }
+function _w6QpItem(name, meta, text, cls, feature, sub) {
+  return `<div class="qp-item w6-qp"><div class="qp-name"><span class="qp-feat" onclick="openClassFeatureInfoModal('${cls}','${_w6E(feature || name).replace(/'/g, "\\'")}','${sub}')">${_w6E(name)}</span>${meta ? `<span class="qp-dim"> ${meta}</span>` : ''}</div><div class="qp-text">${text}</div></div>`;
+}
+function _w6Add(body, id, html, after) {
+  const c = body.querySelector('#qp-c-' + id + ' .qp-cb'); if (!c) return;
+  const a = after && [...c.querySelectorAll('.qp-item')].find(x => after.test(x.querySelector('.qp-name')?.textContent || ''));
+  if (a) a.insertAdjacentHTML('afterend', html); else c.insertAdjacentHTML('beforeend', html);
+}
+function _w6Strip(body, sub, re) {
+  body.querySelectorAll('.qp-item:not(.w6-qp)').forEach(it => { const f = it.querySelector(`.qp-feat[onclick*="${sub}"]`); if (f && re.test(f.textContent)) it.remove(); });
+}
+
+// ═══ Circle of Vermin ═══
+const VERMIN_SUB = 'druid/circle of vermin';
+const VERMIN_SWARMS = [
+  { id: 'vermin_swarm_bats', name: 'Swarm of Bats', size: 'Large', speed: '5 ft, Fly 30 ft', senses: 'Blindsight 60 ft, passive Perception 11', ac: 12, hp: 11, scores: { str: 5, dex: 15, con: 10, int: 2, wis: 12, cha: 4 },
+    atk: { bonus: 4, dmg: '5 (2d4)', bloodied: '2 (1d4)' }, tiny: 'bat' },
+  { id: 'vermin_swarm_piranhas', name: 'Swarm of Piranhas', size: 'Medium', speed: '5 ft, Swim 40 ft', senses: 'Darkvision 60 ft, passive Perception 8', ac: 13, hp: 28, scores: { str: 13, dex: 16, con: 9, int: 1, wis: 7, cha: 2 },
+    atk: { bonus: 5, dmg: '8 (2d4 + 3)', bloodied: '5 (1d4 + 3)', note: 'with Advantage if the target doesn\'t have all its Hit Points' }, tiny: 'piranha', extra: ['Water Breathing: The swarm can breathe only underwater.'] },
+  { id: 'vermin_swarm_rats', name: 'Swarm of Rats', size: 'Medium', speed: '30 ft, Climb 30 ft', senses: 'Darkvision 30 ft, passive Perception 10', ac: 10, hp: 14, scores: { str: 9, dex: 11, con: 9, int: 2, wis: 10, cha: 3 },
+    atk: { bonus: 2, dmg: '5 (2d4)', bloodied: '2 (1d4)' }, tiny: 'rat' }
+];
+function _w6SwarmForm(s) {
+  return {
+    id: s.id, name: s.name, choosable: true, choiceGroup: 'vermin_familiar', _pillGroup: 'Swarm Forms (Circle of Vermin)', primaryAbility: 'wis',
+    type: 'Beast (swarm of Tiny beasts)', size: s.size, alignment: 'Unaligned', speed: s.speed, senses: s.senses, languages: '-', scores: s.scores,
+    resistances: 'Bludgeoning, Piercing, Slashing', conditionImmunities: 'Charmed, Frightened, Grappled, Paralyzed, Petrified, Prone, Restrained, Stunned',
+    acFormula: (oWis, prof, level) => s.ac + (level >= 6 ? oWis : 0),
+    hpFormula: (level) => s.hp + (level >= 6 ? 3 * level : 0),
+    hpLabel: (level) => level >= 6 ? `${s.hp} + 3×${level} (Greater Vigor)` : `${s.hp}`,
+    get traits() {
+      const lv = _w6Vermin(), dc = _w6DC('wis');
+      return [`Swarm: The swarm can occupy another creature's space and vice versa, and can move through any opening large enough for a Tiny ${s.tiny}. It can't regain Hit Points or gain Temporary Hit Points.`,
+        ...(s.extra || []),
+        `Biting Menace: If the swarm is occupying another creature's space when it ends its turn, that creature takes 1d10 ${lv >= 6 ? 'Piercing or Necrotic (Vile Bites, your choice each time)' : 'Piercing'} damage.${lv >= 14 ? ` Biting Assault: the target also makes a DC ${dc} Strength save or has the Prone condition.` : ''}${lv >= 10 ? ' With Vermin Protectors active you can also use Infectious Bites on it.' : ''}`,
+        'Underfoot: The space within a 5-foot Emanation from the swarm is Difficult Terrain for your enemies, unless the swarm is Incapacitated or its Speed is 0.',
+        ...(lv >= 6 ? ['Greater Vigor: its Hit Points and AC already include three times your Druid level and your Wisdom modifier.'] : [])];
+    },
+    attacks: [{ name: 'Bites', atkBonus: s.atk.bonus, dmg: s.atk.dmg, dmgType: 'Piercing', range: 'Melee (5 ft)', notes: `${s.atk.bloodied} if the swarm is Bloodied${s.atk.note ? '; ' + s.atk.note : ''}` }]
+  };
+}
+try {
+  if (typeof COMPANION_DEFS !== 'undefined' && !COMPANION_DEFS[VERMIN_SUB]) COMPANION_DEFS[VERMIN_SUB] = {
+    tabLabel: 'Familiar', choiceGroup: 'vermin_familiar',
+    note: 'Vermin Companions: when you use Wild Companion to cast Find Familiar, take one of the normal forms or a swarm form. Swarm forms get Biting Menace and Underfoot (and, from level 6, Strengthened Swarm).',
+    get companions() {
+      const normal = (COMPANION_DEFS['generic/find_familiar']?.companions || []).map(c => ({ ...c, choiceGroup: 'vermin_familiar', _pillGroup: 'Standard Forms' }));
+      return [...normal, ...VERMIN_SWARMS.map(_w6SwarmForm)];
+    }
+  };
+} catch (e) { console.warn('[vermin]', e); }
+
+// Vermin Protectors: on / off (Swarm Defense's resistances at 14)
+function verminProtectors(on) {
+  if (!currentChar) return;
+  if (on && !currentChar._verminProt) {
+    const row = (window._pdfResourceRows || []).find(r => /Vermin Protectors/i.test(r.name || ''));
+    if (row) { const used = parseInt((currentChar.resources || {})[row.id], 10) || 0; if (used >= row.max) { if (typeof toast === 'function') toast('Vermin Protectors is used up until a Long Rest (or spend a Wild Shape use)', 'error'); return; } currentChar.resources[row.id] = used + 1; }
+  }
+  currentChar._verminProt = !!on;
+  _w6Defenses();
+  try { renderResourceTracker(); } catch (e) {}
+  try { if (document.getElementById('page-quickplay')?.classList.contains('active')) { const y = window.scrollY; renderQuickPlay(); window.scrollTo(0, y); } } catch (e) {}
+  if (typeof debouncedSave === 'function') debouncedSave();
+}
+window.verminProtectors = verminProtectors;
+function _w6Defenses() {
+  if (!currentChar) return;
+  const ds = currentChar.damageStates = currentChar.damageStates || {};
+  const want = {}, labels = [];
+  if (currentChar._verminProt && _w6Vermin() >= 14) ['bludgeoning', 'piercing', 'slashing'].forEach(t => { want[t] = 'resistant'; labels.push({ type: t, label: 'Circle of Vermin (Swarm Defense)' }); });
+  const prev = currentChar._w6DmgAuto || {};
+  Object.keys(prev).forEach(t => { if (!want[t] && ds[t] === 'resistant') delete ds[t]; });
+  const claimed = {};
+  Object.keys(want).forEach(t => { if (prev[t] || !ds[t]) { ds[t] = 'resistant'; claimed[t] = 'resistant'; } });
+  if (Object.keys(claimed).length) currentChar._w6DmgAuto = claimed; else delete currentChar._w6DmgAuto;
+  if (typeof setResistanceSourceLabels === 'function') { try { setResistanceSourceLabels('vermin', labels); } catch (e) {} }
+  try { if (typeof renderResistances === 'function') renderResistances(); if (typeof renderResistSummary === 'function') renderResistSummary(); } catch (e) {}
+}
+{ const _ssr = syncSubclassResistances; syncSubclassResistances = function () { const r = _ssr.apply(this, arguments); try { _w6Defenses(); } catch (e) {} return r; }; window.syncSubclassResistances = syncSubclassResistances; }
+['doLongRest', 'doShortRest'].forEach(n => { const f = window[n]; if (typeof f !== 'function') return;
+  window[n] = function () { const r = f.apply(this, arguments); try { if (currentChar && currentChar._verminProt) { currentChar._verminProt = false; _w6Defenses(); } } catch (e) {} return r; }; });
+
+// ═══ Path of the World Tree: Vitality Surge ═══
+{ const _tra = toggleRageActive; toggleRageActive = function () {
+    const was = !!(currentChar && currentChar._rageActive);
+    const r = _tra.apply(this, arguments);
+    try {
+      const lv = _w6Tree();
+      if (!was && currentChar && currentChar._rageActive && lv >= 3) {
+        const t = Math.max(parseInt(currentChar.hp_temp, 10) || 0, lv);
+        if (t !== (parseInt(currentChar.hp_temp, 10) || 0)) { currentChar.hp_temp = t; const el = document.getElementById('hp-temp'); if (el) el.value = t;
+          if (typeof toast === 'function') toast(`Vitality Surge: ${lv} Temporary Hit Points`); }
+        try { if (typeof recalcAll === 'function') recalcAll(); } catch (e) {}
+      }
+    } catch (e) {}
+    return r; };
+  window.toggleRageActive = toggleRageActive; }
+
+// ═══ Quick Play ═══
+{ const _rqp = renderQuickPlay; renderQuickPlay = function () {
+    const out = _rqp.apply(this, arguments);
+    try {
+      const body = document.getElementById('qp-body'); if (!body || !currentChar) return out;
+      // Circle of Vermin
+      const vl = _w6Vermin();
+      if (vl >= 3) {
+        _w6Strip(body, VERMIN_SUB, /Vermin Protectors|Vermin Dominion|Strengthened Swarm|Vermin Companions/);
+        const dc = _w6DC('wis');
+        if (vl >= 10) {
+          const on = !!currentChar._verminProt;
+          _w6Add(body, 'bonus-action', _w6QpItem('Vermin Protectors', on ? 'active · 10 minutes' : 'Bonus Action · once per Long Rest (or a Wild Shape use)',
+            `A 5-foot Emanation of spirit vermin around you for 10 minutes. <b>Cloak of Scurrying Limbs:</b> Disengage and Dash as part of manifesting it, and both as a Bonus Action while it lasts. <b>Infectious Bites:</b> when you hit with an attack roll or your swarm's Biting Menace deals damage, the target makes a <b>DC ${dc} Constitution</b> save or takes <span class="dr-dice" data-expr="1d8" data-kind="damage" data-label="Infectious Bites (Necrotic)">1d8</span> Necrotic damage and is pushed 10 feet away.${vl >= 14 ? ' <b>Swarm Defense:</b> Resistance to Bludgeoning, Piercing and Slashing while it lasts.' : ''}
+             <div style="margin-top:5px">${on ? '<button class="tbtn" onclick="verminProtectors(false)">End it</button>' : '<button class="btn-primary" onclick="verminProtectors(true)">Manifest</button>'}</div>`, 'druid', 'Vermin Protectors', VERMIN_SUB));
+        }
+        if (vl >= 6) _w6Add(body, 'other-limited-abilities', _w6QpItem('Scamper', 'Strengthened Swarm', 'While your swarm familiar is summoned: climb on walls and ceilings with your hands free, and a Climb Speed equal to your Speed.', 'druid', 'Strengthened Swarm', VERMIN_SUB));
+      }
+      // Path of the World Tree
+      const tl = _w6Tree();
+      if (tl >= 3) {
+        const cls = getAllClasses().some(x => String(x.class || '').toLowerCase() === 'barbarian') ? 'barbarian' : 'shaman';
+        const sub = cls === 'barbarian' ? 'barbarian/world tree' : 'shaman/path of the world tree';
+        _w6Strip(body, sub, /Vitality of the Tree|Branches of the Tree|Battering Roots|Travel Along the Tree/);
+        const rd = (typeof RAGE_DAMAGE_BONUS !== 'undefined' ? RAGE_DAMAGE_BONUS[Math.min(tl, 20)] : 2) || 2;
+        _w6Add(body, 'other-limited-abilities', _w6QpItem('Vitality of the Tree', 'while raging',
+          `<b>Vitality Surge:</b> starting Rage gives you ${tl} Temporary Hit Points (added for you). <b>Life-Giving Force:</b> at the start of each of your turns, another creature within 10 feet gains <span class="dr-dice" data-expr="${rd}d6" data-kind="heal" data-label="Life-Giving Force (temp HP)">${rd}d6</span> Temporary Hit Points, which vanish when your Rage ends.`, cls, 'Vitality of the Tree', sub));
+        if (tl >= 6) _w6Add(body, 'reaction', _w6QpItem('Branches of the Tree', 'Reaction · while raging',
+          `When a creature you can see starts its turn within 30 feet of you, it makes a <b>DC ${_w6DC('str')} Strength</b> save or is teleported to an unoccupied space within 5 feet of you (or the nearest one you can see); you can then reduce its Speed to 0 until the end of the turn.`, cls, 'Branches of the Tree', sub));
+        if (tl >= 10) _w6Add(body, 'action', _w6QpItem('Battering Roots', 'on your turn',
+          'Your reach is 10 feet greater with Heavy or Versatile melee weapons. When you hit with one, you can use the Push or Topple mastery in addition to the weapon\'s other mastery.', cls, 'Battering Roots', sub));
+        if (tl >= 14) _w6Add(body, 'bonus-action', _w6QpItem('Travel Along the Tree', 'when you Rage, and as a Bonus Action while raging',
+          'Teleport up to 60 feet to an unoccupied space you can see. Once per Rage, make it 150 feet and bring up to six willing creatures within 10 feet of you.', cls, 'Travel Along the Tree', sub));
+      }
+    } catch (e) { console.warn('[wiring 86]', e); }
+    return out; };
+  window.renderQuickPlay = renderQuickPlay; }
+
+// ═══ species and feats ═══
+try { if (typeof FEAT_RESISTANCE_TABLE !== 'undefined') FEAT_RESISTANCE_TABLE['upper planes pact'] = { types: ['radiant'], label: 'Upper Planes Pact' }; } catch (e) {}
+{ const _put = _spPut; _spPut = function (kind, e, off) {
+    try { if (kind === 'feat' && e && e.key === 'elysium diplomat' && !e.engine) e.engine = { name: 'Elysium Diplomat', picks: [{ count: 2, id: 'p0', kind: 'lang', label: 'Celestial Communicator', pool: 'any' }] }; } catch (x) {}
+    const ok = _put.apply(this, arguments);
+    try {
+      const mv = (re, label) => _w5Move(e, t => re.test(t), label);
+      if (kind === 'race' && e.key === 'bariaur') {
+        if (typeof RACE_SKILL_POOLS !== 'undefined') RACE_SKILL_POOLS.bariaur = { pool: ['Animal Handling', 'Arcana', 'Nature', 'Survival'], count: 1, name: 'Bariaur' };
+        const r = PHB_RACES.bariaur; if (r) r.condAdv = [...new Set([...(r.condAdv || []), 'Prone'])];
+        mv(/^Skill proficiency/, "Wanderer's Instincts skill choice"); _w5TextOnly(e, /^Trait effects/);
+      }
+      if (kind === 'feat' && e.key === 'upper planes pact') mv(/^Damage resistance/, 'Radiant resistance');
+      if (kind === 'feat' && e.key === 'elysium diplomat') mv(/^Languages/, 'Two languages of your choice (feat window)');
+      if (kind === 'subclass') {
+        if (e.key === BREW_SUB) mv(/^Feature effects/, 'Mystic Brew beverages (make, drink, Heavenly Spirit resistances, Refreshing Dip pool, Cinnamon Dragon), Drunken Technique, Tipsy Sway, Intoxicated Frenzy in Quick Play; Performance / Brewer\'s Supplies');
+        if (e.key === VERMIN_SUB) { mv(/^Choices in its features/, 'Swarm familiar forms on the Companion tab'); mv(/^Feature effects/, 'Swarm familiars (Biting Menace, Underfoot, Greater Vigor, Vile Bites, Biting Assault), Vermin Protectors with Infectious Bites and Swarm Defense, Scamper'); }
+        if (/world tree/.test(e.key)) mv(/^Feature effects/, 'Vitality Surge temporary HP on Rage; Life-Giving Force, Branches of the Tree, Battering Roots, Travel Along the Tree in Quick Play');
+      }
+    } catch (x) { console.warn('[wiring 86]', kind, e && e.name, x); }
+    return ok; };
+  window._spPut = _spPut; }
 </script>
 </body>
 </html>
