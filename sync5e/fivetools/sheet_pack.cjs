@@ -446,6 +446,8 @@ const used = new Set(Object.values(index.kinds).flatMap((k) => Object.keys(k.cou
 // book names live in the bestiary and library indexes; this one is read by every sheet, so it stays small
 index.playtest = [...used].filter((a) => names[a] && names[a][3] === 'playtest').sort();
 index.extra = [...extra].filter((a) => used.has(a)).sort();
-index.official = [...used].filter((a) => OFFICIAL.has(a) && !names[a]).sort();
+// UAMy (the UA Mystic class) is in 5e.tools' own source list, but it is a playtest book: the DM switches it on like the others
+const NOT_OFFICIAL = new Set(['UAMy']);
+index.official = [...used].filter((a) => OFFICIAL.has(a) && !names[a] && !NOT_OFFICIAL.has(a)).sort();
 fs.writeFileSync(path.join(OUT, 'index.json'), JSON.stringify(index));
 console.log(JSON.stringify({ total: index.total, skipped, old2014, newer, newerSame, kinds: Object.fromEntries(Object.entries(index.kinds).map(([k, v]) => [k, v.n])), official: Object.fromEntries(Object.entries(index.kinds).map(([k, v]) => [k, Object.entries(v.counts).filter(([a]) => index.official.includes(a)).reduce((s, [, n]) => s + n, 0)])), files: Object.values(index.kinds).reduce((s, v) => s + v.files.length, 0), fails: fails.length, firstFails: fails.slice(0, 4) }));

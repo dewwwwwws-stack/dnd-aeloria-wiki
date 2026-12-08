@@ -114,6 +114,9 @@ const FiveTools = (() => {
         case 'quickref': return at(4) || p[0];
         case 'deity': return at(3) || p[0];
         case 'variantrule': return at(2) || p[0].replace(/\s*\[[^\]]*\]$/, '');
+        // name|class|classSource|level|source|display  and  name|class|classSource|subclass|subclassSource|level|source|display
+        case 'classFeature': return at(5) || p[0];
+        case 'subclassFeature': return at(7) || p[0];
         case 'note': case 'i': case 'b': case 'bold': case 'italic': case 'u': case 's': case 'filter': case 'book': case 'adventure':
         case 'link': case '5etools': case 'color': case 'highlight': case 'sup': case 'sub': case 'kbd': case 'code': case 'homebrew':
           return p[0];

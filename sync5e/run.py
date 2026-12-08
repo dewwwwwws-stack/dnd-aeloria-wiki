@@ -226,6 +226,20 @@ else:
         off = set(SI.get('official', []))
         sheet = {'total': SI['total'], 'kinds': {k: v['n'] for k, v in SI['kinds'].items()}, 'official': {k: sum(n for a, n in v['counts'].items() if a in off) for k, v in SI['kinds'].items()}, 'first': prevS is None,
                  'newBooks': sorted(a for a in off if prevS is not None and a not in set(prevS.get('official', []))), 'fails': r.get('fails', 0)}
+        # playtest / homebrew / D&D Beyond Drops entries that are new since the last sync, by book, with their names:
+        # they only reach the sheet once the book is ticked "Add to the sheet", so the report has to say so
+        sheet['brewNew'] = {}
+        if prevS is not None:
+            pc = {k: v.get('counts', {}) for k, v in prevS.get('kinds', {}).items()}
+            for k, v in SI['kinds'].items():
+                for a, n in v.get('counts', {}).items():
+                    if a in off or n <= pc.get(k, {}).get(a, 0): continue
+                    names = []
+                    for f in v.get('files', []):
+                        if a not in (f.get('b') or []): continue
+                        try: names += [e.get('name') for e in json.load(open(os.path.join(so, f['f']), encoding='utf-8')) if e.get('_b') == a]
+                        except Exception: pass
+                    sheet['brewNew'].setdefault(a, []).append((k, n - pc.get(k, {}).get(a, 0), sorted(x for x in names if x)))
     except Exception as e:
         warns.append('New-for-the-sheet pack not built this run: ' + str(e).splitlines()[0][:300])
     # what this run changed, part by part, for the change log
@@ -264,10 +278,23 @@ else:
         L += ['## New for the sheet', '', 'Added to the sheet\'s own lists from official books: ' + (', '.join(f"{n} {K.get(k, k)}" for k, n in sheet['official'].items() if n) or 'nothing') + '. Playtest and homebrew books add theirs once you tick them "Add to the sheet" in Vault > Sources (available: ' + ', '.join(f"{n:,} {K.get(k, k)}" for k, n in sheet['kinds'].items()) + ').', '',
               'Check them in Vault > New from 5e.tools: each shows what was wired automatically and what is still text only.', '']
         if sheet['newBooks']: L += ['New official books with new content: ' + ', '.join(sheet['newBooks']), '']
+        if sheet.get('brewNew'):
+            BN = {}
+            try: BN = {a: v[0] for a, v in json.load(open(os.path.join(OUT, '_5etools_books.json'), encoding='utf-8')).get('books', {}).items()}
+            except Exception: BN = {}
+            L += ['### New from playtest, homebrew and D&D Beyond Drops books', '', 'Not on the sheet until the book is ticked "Add to the sheet" in Vault > Sources (and "Players may browse" for players to see it in the library).', '']
+            for a, items in sorted(sheet['brewNew'].items()):
+                L += [f"- **{a}** {BN.get(a, '')}: " + '; '.join(f"{n} {K.get(k, k)}" + (f" ({', '.join(nm[:12])}{' …' if len(nm) > 12 else ''})" if nm else '') for k, n, nm in items)]
+            L += ['']
     if raw:
         L += ['## 5e.tools library (DM only)', '', f"{raw['total']:,} entries: " + ', '.join(f"{raw['labels'][c]} {n:,}" for c, n in raw['cats'].items()) + '.' + (' First library pack.' if raw['first'] else ''), '']
         if raw['grew']: L += ['Change since last sync: ' + ', '.join(f"{raw['labels'][c]} {'+' if n > 0 else ''}{n}" for c, n in raw['grew'].items()), '']
         if raw['fails']: L += [f"{raw['fails']} entries could not be built (mostly homebrew that copies from a book that is not loaded).", '']
+    if sheet and sheet.get('brewNew'):
+        try:
+            prevBooks = {a for k, v in (prevS or {}).get('kinds', {}).items() for a in v.get('counts', {})}
+            new_books = sorted(set(new_books) | {a for a in sheet['brewNew'] if prevS is not None and a not in prevBooks})
+        except Exception: pass
     if new_books: L += ['## New books (switched OFF for players until you turn them on in Vault > Sources)', '', ', '.join(new_books), '']
     if all_magic: L += ['## Magic items in the pack', '', ', '.join(f"{x['name']} ({x.get('source')})" for x in all_magic[:400]) + (' …' if len(all_magic) > 400 else ''), '']
     for k, v in rep.items():
