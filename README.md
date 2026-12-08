@@ -1,3 +1,22 @@
+# Aeloria (D&D)
+
+The campaign's tools, published with GitHub Pages from this branch (`main`).
+
+| Page | What it is |
+|---|---|
+| `CharacterSheet.html` | The character sheet (players log in with their character's PIN) |
+| `Spells.html` / `Spells-Public.html` | Spell lists |
+| `DoreniaMapViewer.html` / `DoreniaMapViewer-Public.html` | The world map (reads `map-data.json`, `map-data-aeloria.json`) |
+| `Cosmology.html` / `Cosmology of Aeloria.html` | Cosmology pages |
+
+Also on `main`: the map and its flags (`DoreniaMap.jpg`, `Aeloria.jpeg`, `*_flag.png`, `calyrosbanner.png`), item pictures (`item-images/`),
+summon pictures (`summon-images/`), and the weekly 5e.tools sync (`sync5e/`, `.github/workflows/`).
+
+The **`data` branch** holds what the sheet saves and reads while you play: characters and DM settings (`chars/`), map tokens
+(`tokens/`), Atlas exports (`atlas/`), `spells/` and the PDF template (`templates/`). Nothing else belongs there.
+
+---
+
 # 5e.tools sync for the Character Sheet
 
 Once a week this checks 5e.tools and writes a **pack** file that the Character Sheet reads when it opens.
