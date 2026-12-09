@@ -104773,7 +104773,9 @@ const SG_FINISHES = ['none', 'gilded', 'astral'];
 const SG_FINISH_LABELS = { none: 'Standard', gilded: 'Gilded Tome', astral: 'Astral Chart' };
 let _sgFinishNow = 'none', _sgFinN = 0;
 
+let _sgFinishHold = null;   // the finish to keep while Render or Lines is being changed
 function _sgFinishPref() {
+  if (_sgFinishHold) return _sgFinishHold;
   const p = currentChar && currentChar.spellGlyphPrefs;
   return p && SG_FINISHES.includes(p.finish) ? p.finish : 'none';
 }
@@ -104786,9 +104788,13 @@ function setSpellGlyphFinish(f) {
 }
 window.setSpellGlyphFinish = setSpellGlyphFinish;
 // changing Render or Lines keeps the finish
+// (the original replaces spellGlyphPrefs with just style and format and redraws straight away, so the finish is
+// held for that redraw and written back afterwards)
 { const _o = setSpellGlyphPrefs; setSpellGlyphPrefs = function (style, format) {
-    const f = _sgFinishPref(); _o.apply(this, arguments);
-    try { if (currentChar && currentChar.spellGlyphPrefs && f !== 'none') currentChar.spellGlyphPrefs.finish = f; } catch (e) {}
+    const f = _sgFinishPref();
+    _sgFinishHold = f;
+    try { _o.apply(this, arguments); } finally { _sgFinishHold = null; }
+    try { if (currentChar && currentChar.spellGlyphPrefs && f !== 'none') currentChar.spellGlyphPrefs.finish = f; if (typeof debouncedSave === 'function') debouncedSave(); } catch (e) {}
   };
   window.setSpellGlyphPrefs = setSpellGlyphPrefs; }
 
