@@ -25,6 +25,39 @@ A = ap.parse_args()
 W = os.path.abspath(A.work); OUT = os.path.abspath(A.out); os.makedirs(W, exist_ok=True); os.makedirs(OUT, exist_ok=True)
 FT = os.path.join(HERE, 'fivetools'); IA = os.path.join(HERE, 'items_audit')
 errors, warns, notes = [], [], []
+BF = os.path.join(FT, 'brew_files.json')   # replaced by a corrected copy at the start of main()
+
+def resolve_brew_files():
+    """brew_files.json lists the homebrew books the sheet uses by file path. The homebrew repo sometimes renames a
+    file (punctuation, a dash dropped): find it again by its name with the punctuation ignored, or by the book's
+    short name, and use a corrected copy for this run. A book that cannot be found is left out with a warning
+    rather than stopping the run."""
+    import re
+    src = json.load(open(os.path.join(FT, 'brew_files.json'), encoding='utf-8'))
+    have = subprocess.run(['git', '-C', A.brew, 'ls-files'], capture_output=True, text=True).stdout.splitlines()
+    have = [f for f in have if f.endswith('.json') and not f.startswith('_')] or \
+        [os.path.relpath(os.path.join(r, f), A.brew) for r, _, fs in os.walk(A.brew) for f in fs if f.endswith('.json')]
+    norm = lambda f: re.sub(r'[^a-z0-9]', '', os.path.basename(f).lower())
+    by_norm = {}
+    for f in have: by_norm.setdefault(norm(f), []).append(f)
+    def by_abv(a):
+        hits = []
+        for f in have:
+            try: m = json.load(open(os.path.join(A.brew, f), encoding='utf-8')).get('_meta', {})
+            except Exception: continue
+            if any(re.sub(r'[^a-z0-9]', '', str(x.get('abbreviation', '')).lower()) == re.sub(r'[^a-z0-9]', '', a.lower()) for x in m.get('sources', [])): hits.append(f)
+        return hits
+    out, moved = {}, []
+    for a, fl in src.items():
+        out[a] = []
+        for f in fl:
+            if os.path.exists(os.path.join(A.brew, f)): out[a].append(f); continue
+            cand = by_norm.get(norm(f)) or [x for x in by_abv(a) if os.path.dirname(x) == os.path.dirname(f)]
+            if len(cand) == 1: out[a].append(cand[0]); moved.append(f'{a}: "{f}" is now "{cand[0]}"')
+            else: warns.append(f'Homebrew book {a}: its file "{f}" is no longer in the homebrew repo and was left out this run. Update sync5e/fivetools/brew_files.json.')
+    for m in moved: warns.append('Homebrew file renamed upstream, found it again (update sync5e/fivetools/brew_files.json): ' + m)
+    p = os.path.join(W, 'brew_files.json'); json.dump(out, open(p, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
+    return p
 
 def run(cmd, **kw):
     print('+', ' '.join(str(c) for c in cmd), flush=True)
@@ -36,7 +69,9 @@ def git_rev(d):
     except Exception: return '?'
 
 def main():
-    env = dict(os.environ, SITE=os.path.abspath(A.site), BREW=os.path.abspath(A.brew), UA=os.path.abspath(A.ua))
+    global BF
+    BF = resolve_brew_files()
+    env = dict(os.environ, SITE=os.path.abspath(A.site), BREW=os.path.abspath(A.brew), UA=os.path.abspath(A.ua), BREW_FILES=BF)
     new_csv = os.path.join(W, 'items_new.csv'); meta = os.path.join(W, 'items_new.meta.json')
     # 1. fresh export from the 5e.tools items page (all columns, the 26 homebrew books, playtest)
     if not (A.reuse_export and os.path.exists(new_csv)): run([sys.executable, os.path.join(FT, 'items_csv.py'), new_csv], env=env)
@@ -86,7 +121,7 @@ def main():
         img[k] = v
     src_json = os.path.join(W, 'sources.json')
     try:
-        run(['node', os.path.join(FT, 'sources.cjs'), A.site, A.brew, os.path.join(FT, 'brew_files.json'), src_json, A.ua])
+        run(['node', os.path.join(FT, 'sources.cjs'), A.site, A.brew, BF, src_json, A.ua])
         S = json.load(open(src_json, encoding='utf-8'))
     except Exception as e: S = {}; warns.append('Book names could not be read (' + str(e).splitlines()[0] + '); new books show as their short code.')
     used = {x.get('source') for k in ('magic', 'gearAdd', 'valAdd', 'mntAdd') for x in ADD.get(k, []) if x.get('source')}
@@ -178,7 +213,7 @@ else:
     if not A.all_brew: BREW_ENV['BREW_ALLOW'] = allow_file
     books = None
     try:
-        r = json.loads(run(['node', '--max-old-space-size=8000', os.path.join(FT, 'books_catalog.cjs'), A.brew, A.ua, os.path.join(FT, 'brew_files.json'), os.path.join(W, 'sources.json2abv.json'), os.path.join(OUT, '_5etools_books.json')]).strip().splitlines()[-1])
+        r = json.loads(run(['node', '--max-old-space-size=8000', os.path.join(FT, 'books_catalog.cjs'), A.brew, A.ua, BF, os.path.join(W, 'sources.json2abv.json'), os.path.join(OUT, '_5etools_books.json')]).strip().splitlines()[-1])
         cat = json.load(open(os.path.join(OUT, '_5etools_books.json'), encoding='utf-8'))['books']
         brew = [a for a, b in cat.items() if b[2] == 'homebrew']
         books = {'listed': len(cat), 'brew': len(brew), 'stored': sorted(a for a in brew if A.all_brew or a in allow), 'kept': sorted(kept_books - {k for k in allow if k not in kept_books}), 'approvals': approvals_ok}
@@ -188,7 +223,7 @@ else:
     best = None
     try:
         bo = os.path.join(OUT, '_bestiary'); j2a = os.path.join(W, 'sources.json2abv.json')
-        r = json.loads(run(['node', '--max-old-space-size=6000', os.path.join(FT, 'bestiary_pack.cjs'), A.site, A.brew, os.path.join(FT, 'brew_files.json'), j2a, bo, A.ua], env=BREW_ENV).strip().splitlines()[-1])   # every homebrew book with creatures
+        r = json.loads(run(['node', '--max-old-space-size=6000', os.path.join(FT, 'bestiary_pack.cjs'), A.site, A.brew, BF, j2a, bo, A.ua], env=BREW_ENV).strip().splitlines()[-1])   # every homebrew book with creatures
         I = json.load(open(os.path.join(bo, 'index.json'), encoding='utf-8')); prevI = None
         try: prevI = json.load(open(os.path.join(A.prev, '_bestiary_index.json'), encoding='utf-8')) if A.prev else None
         except Exception: prevI = None
@@ -205,7 +240,7 @@ else:
     raw = None
     try:
         ro = os.path.join(OUT, '_5etools_raw'); j2a = os.path.join(W, 'sources.json2abv.json')
-        r = json.loads(run(['node', '--max-old-space-size=8000', os.path.join(FT, 'raw_pack.cjs'), A.site, A.brew, A.ua, os.path.join(FT, 'brew_files.json'), j2a, ro], env=BREW_ENV).strip().splitlines()[-1])
+        r = json.loads(run(['node', '--max-old-space-size=8000', os.path.join(FT, 'raw_pack.cjs'), A.site, A.brew, A.ua, BF, j2a, ro], env=BREW_ENV).strip().splitlines()[-1])
         RI = json.load(open(os.path.join(ro, 'index.json'), encoding='utf-8')); prevR = None
         try: prevR = json.load(open(os.path.join(A.prev, '_5etools_raw_index.json'), encoding='utf-8')) if A.prev else None
         except Exception: prevR = None
@@ -219,7 +254,7 @@ else:
     sheet = None
     try:
         so = os.path.join(OUT, '_5etools_sheet'); j2a = os.path.join(W, 'sources.json2abv.json')
-        r = json.loads(run(['node', '--max-old-space-size=8000', os.path.join(FT, 'sheet_pack.cjs'), A.site, A.brew, A.ua, os.path.join(FT, 'brew_files.json'), j2a, A.baseline, so], env=BREW_ENV).strip().splitlines()[-1])
+        r = json.loads(run(['node', '--max-old-space-size=8000', os.path.join(FT, 'sheet_pack.cjs'), A.site, A.brew, A.ua, BF, j2a, A.baseline, so], env=BREW_ENV).strip().splitlines()[-1])
         SI = json.load(open(os.path.join(so, 'index.json'), encoding='utf-8')); prevS = None
         try: prevS = json.load(open(os.path.join(A.prev, '_5etools_sheet_index.json'), encoding='utf-8')) if A.prev else None
         except Exception: prevS = None

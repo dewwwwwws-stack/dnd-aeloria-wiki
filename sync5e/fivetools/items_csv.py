@@ -14,26 +14,37 @@ UA = os.environ.get('UA', '/tmp/claude-0/ua')
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = sys.argv[1]
 
-def stage(src_root, files, dest):
-    """Copies the files into the site's homebrew/ or prerelease/ folder, listed for loading on start."""
+def stage(src_root, files, dest, abv=None):
+    """Copies the files into the site's homebrew/ or prerelease/ folder, listed for loading on start. abv: the short
+    name the sheet already uses for a homebrew book, written into the copy so a book whose author changes its
+    abbreviation upstream (OSW:HAP became OSWHAP) keeps the sheet's name and its items are not seen as new."""
     d = os.path.join(SITE, dest)
     for f in os.listdir(d):
         if f != 'index.json': os.remove(os.path.join(d, f))
     names = []
     for f in files:
-        name = os.path.basename(f)
-        shutil.copy(os.path.join(src_root, f), os.path.join(d, name))
+        name = os.path.basename(f); src = os.path.join(src_root, f)
+        if not os.path.exists(src): print('skipped, not found:', f); continue
+        a = (abv or {}).get(f)
+        if a:
+            data = json.load(open(src, encoding='utf-8')); srcs = (data.get('_meta') or {}).get('sources') or []
+            if len(srcs) == 1 and srcs[0].get('abbreviation') != a:
+                print(f'short name kept: {srcs[0].get("abbreviation")} -> {a}'); srcs[0]['abbreviation'] = a
+                json.dump(data, open(os.path.join(d, name), 'w', encoding='utf-8'), ensure_ascii=False)
+                names.append(name); continue
+        shutil.copy(src, os.path.join(d, name))
         names.append(name)
     idx = json.load(open(os.path.join(d, 'index.json')))
     idx['toImport'] = names
     json.dump(idx, open(os.path.join(d, 'index.json'), 'w'), indent='\t')
     return names
 
-brew = json.load(open(os.path.join(HERE, 'brew_files.json')))
+brew = json.load(open(os.environ.get('BREW_FILES') or os.path.join(HERE, 'brew_files.json')))
 brew_files = sorted({f for v in brew.values() for f in v})
+brew_abv = {f: a for a, v in brew.items() for f in v if len(v) == 1}
 ua_props = json.load(open(os.path.join(UA, '_generated/index-props.json')))
 ua_files = sorted(ua_props['item'])
-print('homebrew', len(stage(BREW, brew_files, 'homebrew')), '| playtest', len(stage(UA, ua_files, 'prerelease')))
+print('homebrew', len(stage(BREW, brew_files, 'homebrew', brew_abv)), '| playtest', len(stage(UA, ua_files, 'prerelease')))
 
 s = socket.socket(); s.bind(('127.0.0.1', 0)); port = s.getsockname()[1]; s.close()
 srv = subprocess.Popen([sys.executable, '-m', 'http.server', str(port), '--bind', '127.0.0.1'], cwd=SITE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
