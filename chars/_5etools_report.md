@@ -1,8 +1,8 @@
-# 5e.tools sync — 2026-12-08
+# 5e.tools sync — 2026-12-13
 
 **5 magic items, 0 gear, 0 valuables, 0 mounts/vehicles, 0 weapons, 0 armour** on top of the sheet as last built.
 
-From: 5etools-src 01b77a4 2026-12-05, homebrew 4d9813b 2026-12-07, unearthed-arcana 5591f29 2026-12-07
+From: 5etools-src 01b77a4 2026-12-05, homebrew 5f8a387 2026-12-13, unearthed-arcana 1b8d635 2026-12-10
 
 ## What changed
 
@@ -14,23 +14,31 @@ Nothing new since the last sync.
 
 ## Homebrew
 
-1,574 homebrew books are listed on Vault > Sources (names and what each has, no contents). Contents are stored for the 24 you approved: Bnd, BndD, BndD-2605, BndD-2606, BndD-2607, BndD-2608, BndD-2609, BndD-2610, BndD-2611, BndMBG3, BndMDL, BndMEE, BndMUD, CBT, DoDk, Homebrew, MoDk, OSW:HAP, TDCSR, TGS1'24, TGS2, TGS3, TGS4, TGS5.
+1,590 homebrew books are listed on Vault > Sources (names and what each has, no contents). Contents are stored for the 25 you approved: Bnd, BndD, BndD-2605, BndD-2606, BndD-2607, BndD-2608, BndD-2609, BndD-2610, BndD-2611, BndD-2612, BndMBG3, BndMDL, BndMEE, BndMUD, CBT, DoDk, Homebrew, MoDk, OSW:HAP, TDCSR, TGS1'24, TGS2, TGS3, TGS4, TGS5.
 
 ## New for the sheet
 
-Added to the sheet's own lists from official books: 1 spells, 5 feats, 4 backgrounds, 73 species, 12 classes, 33 subclasses, 3 maneuvers, 186 rules, 1 newer printings of what the sheet has (Vault > New from 5e.tools). Playtest and homebrew books add theirs once you tick them "Add to the sheet" in Vault > Sources (available: 102 spells, 147 feats, 18 backgrounds, 114 species, 20 classes, 216 subclasses, 28 invocations, 9 maneuvers, 2 metamagic options, 16 Arcane Shots, 6 runes, 389 rules, 1 newer printings of what the sheet has (Vault > New from 5e.tools)).
+Added to the sheet's own lists from official books: 1 spells, 5 feats, 4 backgrounds, 73 species, 11 classes, 27 subclasses, 3 maneuvers, 186 rules, 1 newer printings of what the sheet has (Vault > New from 5e.tools). Playtest and homebrew books add theirs once you tick them "Add to the sheet" in Vault > Sources (available: 102 spells, 147 feats, 18 backgrounds, 114 species, 20 classes, 217 subclasses, 28 invocations, 9 maneuvers, 2 metamagic options, 16 Arcane Shots, 6 runes, 389 rules, 2 newer printings of what the sheet has (Vault > New from 5e.tools)).
 
 Check them in Vault > New from 5e.tools: each shows what was wired automatically and what is still text only.
 
+### New from playtest, homebrew and D&D Beyond Drops books
+
+Not on the sheet until the book is ticked "Add to the sheet" in Vault > Sources (and "Players may browse" for players to see it in the library).
+
+- **XUA26UO3** Unearthed Arcana 2026: Underdark Options 3: 1 subclasses (Path of Irradiance); 1 newer printings of what the sheet has (Vault > New from 5e.tools) (Imaskarcanist)
+
 ## 5e.tools library (DM only)
 
-13,444 entries: Spells 1,312, Psionics 52, Classes 82, Subclasses 748, Species 242, Subspecies 142, Backgrounds 229, Feats 649, Class options 557, Other options 47, Magic & special items 4,803, Basic gear & weapons 388, Item templates 414, Item groups 155, Weapon masteries 42, Item properties 1, Vehicles 46, Vehicle upgrades 31, Actions 101, Conditions 95, Diseases 29, Statuses 5, Rules & variant rules 459, Skills 36, Senses 20, Languages 235, Deities 593, Cults 40, Boons 20, Rewards & blessings 318, Bastion facilities 70, Recipes 316, Tables 199, Decks 35, Cards 765, Objects 38, Traps 49, Hazards 81.
+13,453 entries: Spells 1,312, Psionics 52, Classes 82, Subclasses 752, Species 242, Subspecies 142, Backgrounds 229, Feats 649, Class options 557, Other options 47, Magic & special items 4,803, Basic gear & weapons 388, Item templates 414, Item groups 155, Weapon masteries 42, Item properties 1, Vehicles 46, Vehicle upgrades 31, Actions 101, Conditions 95, Diseases 29, Statuses 5, Rules & variant rules 459, Skills 36, Senses 20, Languages 235, Deities 593, Cults 40, Boons 20, Rewards & blessings 318, Bastion facilities 70, Recipes 316, Tables 204, Decks 35, Cards 765, Objects 38, Traps 49, Hazards 81.
+
+Change since last sync: Subclasses +4, Tables +5
 
 2 entries could not be built (mostly homebrew that copies from a book that is not loaded).
 
 ## New books (switched OFF for players until you turn them on in Vault > Sources)
 
-MisMV2
+MisMV2, XUA26UO3
 
 ## Magic items in the pack
 
