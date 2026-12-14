@@ -105284,7 +105284,9 @@ function hzHurt() {
   hitL.forEach(({ g, i }) => {
     let d = amount, ok = false;
     if (save) { const r = _hzR(20) + (g.saves[save] || 0); ok = r >= dc; if (ok) { saved++; d = half ? Math.floor(d / 2) : 0; } else failed++; }
-    if (g.imm.includes(type)) d = 0; else { if (g.res.includes(type)) d = Math.floor(d / 2); if (g.vul.includes(type)) d *= 2; }
+    // Durable Summons (Conjurer): resists everything but Force, Necrotic, Psychic and Radiant while it has its Temp HP
+    const durable = g.durable && (g.tmp[i] || 0) > 0 && !['force', 'necrotic', 'psychic', 'radiant'].includes(type);
+    if (g.imm.includes(type)) d = 0; else { if (g.res.includes(type) || durable) d = Math.floor(d / 2); if (g.vul.includes(type)) d *= 2; }
     total += d;
     let t = g.tmp[i] || 0; const ab = Math.min(t, d); g.tmp[i] = t - ab; const rest = d - ab;
     g.hp[i] -= rest;
@@ -105524,7 +105526,7 @@ function renderHordeTab() {
   H.groups.forEach(g => {
     const c = hzControlled(g), un = g.hp.length - c, open = !!U.open[g.id];
     h += `<div class="hz-card"><div class="hz-ch"><div><b>${_hzE(g.name)}</b> × ${g.hp.length}${HZ_SPELLS[g.src] ? ` <span class="hz-tag">${_hzE(HZ_SPELLS[g.src].name)}</span>` : ''}
-        <div class="hz-small">AC ${g.ac} · HP ${g.hpMax}${g.hpB ? ` (incl. +${g.hpB})` : ''} each · ${_hzHpLine(g)}${g.fort ? ' · Undead Fortitude' : ''}${g.vul.length ? ` · vulnerable: ${g.vul.join(', ')}` : ''}${g.res.length ? ` · resists: ${g.res.join(', ')}` : ''}${g.imm.length ? ` · immune: ${g.imm.join(', ')}` : ''}</div>
+        <div class="hz-small">AC ${g.ac} · HP ${g.hpMax}${g.hpB ? ` (incl. +${g.hpB})` : ''} each · ${_hzHpLine(g)}${g.fort ? ' · Undead Fortitude' : ''}${g.split ? ' · Splintered Summons' : ''}${g.durable ? ' · Durable Summons (resists all but force, necrotic, psychic, radiant while it has Temp HP)' : ''}${g.vul.length ? ` · vulnerable: ${g.vul.join(', ')}` : ''}${g.res.length ? ` · resists: ${g.res.join(', ')}` : ''}${g.imm.length ? ` · immune: ${g.imm.join(', ')}` : ''}</div>
         <div class="hz-chips">${_hzBatchLine(g)}</div></div>
       <div class="hz-acts"><label title="Include this group in the next horde attack"><input type="checkbox" ${g.attackOn === false ? '' : 'checked'} onchange="hzRerender('g.${g.id}.attackOn',this.checked)"> attacks</label>
         <button class="tbtn" onclick="HZ.ui.open['${g.id}']=!HZ.ui.open['${g.id}'];renderHordeTab()">${open ? 'Less' : 'Attacks & more'}</button></div></div>`;
@@ -105622,6 +105624,154 @@ function renderHordeTab() {
 }
 Object.assign(window, { hzCastSummon, hzSummonSpells, HZ, hzData, hzNecro, renderHordeTab, updateHordeTabVisibility, hordeTabWanted, hzAdvance, hzRollAttack, hzHurt, hzExtinguish, hzHarvest, hzBolster, hzHeal, hzRemove,
   hzReassert, hzCast, hzAddCreature, hzFind, hzSet, hzRerender, hzTarget, hzStatblock, hzFromSb, _hzSave });
+</script>
+<script>// ═══════════════════════════════════════════════════════════════════════
+// CONJURER (Arcana Unleashed) on the Summon and Horde tabs (step 91, 14 Dec 2026)
+// Durable Summons (level 6): a creature summoned or created with a Conjuration spell cast with a slot gains Temporary
+//   Hit Points equal to twice your Wizard level when it appears; while it has them it resists every damage type
+//   except Force, Necrotic, Psychic and Radiant.
+// Splintered Summons (level 14): a Conjuration spell whose spirit's stat block is in the spell (Summon Aberration…)
+//   summons two of them instead of one, each with half the Hit Points. Once per Long Rest, or restored with a
+//   level 5+ spell slot (tracked by the feature's own counter).
+// On the Summon tab each summon card gets a strip for these: Temp HP for each creature, the split toggle and the
+// second creature's hit points. On the Horde tab they are choices when adding creatures.
+// ═══════════════════════════════════════════════════════════════════════
+const CJ_RESIST_EXCEPT = ['force', 'necrotic', 'psychic', 'radiant'];
+function cjConjurer() {
+  try {
+    const e = getAllClasses().find(c => _wowIs(String(c.class || '').toLowerCase().trim(), 'wizard') && /conjur/i.test(c.subclass || ''));
+    if (!e) return null;
+    const lv = (e.levels || []).length, key = getSubclassKey('wizard', String(e.subclass).toLowerCase());
+    if (!(key && PHB_SUBCLASSES[key] && PHB_SUBCLASSES[key].source === 'AU')) return null;
+    return { lv, durable: lv >= 6, splinter: lv >= 14, tmp: 2 * lv };
+  } catch (e) { return null; }
+}
+function cjIsConjuration(key) { const s = PHB_SPELL_LIST.find(x => x.key === key); return !!s && /conjuration/i.test(s.school || ''); }
+const _cjE = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+// ── Summon tab ────────────────────────────────────────────────────────────
+// half Hit Points while split: every reader of a summon's HP (the card, its − / + buttons, the phone view) goes
+// through the spell's own hp(), so the halving is applied there
+{
+  const wrapHp = () => {
+    if (typeof SUMMON_SPELL_DEFS === 'undefined') return;
+    Object.entries(SUMMON_SPELL_DEFS).forEach(([key, d]) => {
+      if (!d || typeof d.hp !== 'function' || d.hp._cj) return;
+      const orig = d.hp;
+      d.hp = function (lv, form) { const v = orig.apply(this, arguments); try { return currentChar && currentChar._summonSplit && currentChar._summonSplit[key] ? Math.floor(v / 2) : v; } catch (e) { return v; } };
+      d.hp._cj = true; d.hp._orig = orig;
+    });
+  };
+  wrapHp(); setTimeout(wrapHp, 0); setTimeout(wrapHp, 3000);   // defs added later by other blocks get it too
+}
+function cjSummonMax(key) { const d = SUMMON_SPELL_DEFS[key]; if (!d || typeof d.hp !== 'function') return 0; return d.hp(getSummonSlotFor(key), getSummonFormFor(key)); }
+function cjSplit(key, on) {
+  const c = currentChar; c._summonSplit = c._summonSplit || {}; c._summonHP2 = c._summonHP2 || {};
+  if (on) { c._summonSplit[key] = true; const m = cjSummonMax(key); c._summonHP = c._summonHP || {}; c._summonHP[key] = Math.min(c._summonHP[key] ?? m, m); c._summonHP2[key] = m;
+    const cj = cjConjurer(); if (cj && cj.durable && cjIsConjuration(key) && c._summonTmp && c._summonTmp[key]) { c._summonTmp2 = c._summonTmp2 || {}; c._summonTmp2[key] = cj.tmp; } }
+  else { delete c._summonSplit[key]; delete c._summonHP2[key]; if (c._summonTmp2) delete c._summonTmp2[key]; }
+  debouncedSave(); renderSummonTab();
+}
+function cjHp2(key, delta, set) {
+  const c = currentChar, m = cjSummonMax(key); c._summonHP2 = c._summonHP2 || {};
+  const cur = c._summonHP2[key] ?? m; c._summonHP2[key] = Math.max(0, Math.min(m, set != null ? set : cur + delta));
+  debouncedSave(); renderSummonTab();
+}
+function cjTmp(key, which, v) {
+  const c = currentChar, f = which === 2 ? '_summonTmp2' : '_summonTmp'; c[f] = c[f] || {};
+  c[f][key] = Math.max(0, parseInt(v) || 0); debouncedSave(); renderSummonTab();
+}
+function cjCast(key) {   // "just cast it": Durable Summons' Temp HP on each creature, hit points back to full
+  const c = currentChar, cj = cjConjurer(); if (!cj) return;
+  const m = cjSummonMax(key); c._summonHP = c._summonHP || {}; c._summonHP[key] = m;
+  if (c._summonSplit && c._summonSplit[key]) { c._summonHP2 = c._summonHP2 || {}; c._summonHP2[key] = m; }
+  if (cj.durable && cjIsConjuration(key)) { c._summonTmp = c._summonTmp || {}; c._summonTmp[key] = cj.tmp; if (c._summonSplit && c._summonSplit[key]) { c._summonTmp2 = c._summonTmp2 || {}; c._summonTmp2[key] = cj.tmp; } }
+  debouncedSave(); renderSummonTab();
+}
+function cjStrip(key) {
+  const cj = cjConjurer(), d = SUMMON_SPELL_DEFS[key];
+  if (!cj || !d || d.noStatBlock || d.fixedStatBlock || !cjIsConjuration(key)) return '';
+  const c = currentChar, split = !!(c._summonSplit && c._summonSplit[key]), m = cjSummonMax(key);
+  const t1 = (c._summonTmp || {})[key] || 0, t2 = (c._summonTmp2 || {})[key] || 0, hp2 = (c._summonHP2 || {})[key] ?? m;
+  const nm = (d.creatureName || d.name) + (getSummonFormFor(key) ? ' - ' + getSummonFormFor(key) : '');
+  const tmpBox = (which, v) => `<label class="cj-l">Temp HP <input type="number" min="0" value="${v || ''}" placeholder="0" style="width:58px" onchange="cjTmp('${key}',${which},this.value)"></label>`;
+  let h = `<div class="cj-strip"><div class="cj-row"><b>Conjurer</b>
+    <button class="tbtn" title="Hit points to full${cj.durable ? `, and Durable Summons' ${cj.tmp} Temp HP` : ''}" onclick="cjCast('${key}')">Just cast it${cj.durable ? ` (+${cj.tmp} Temp HP)` : ''}</button>
+    ${cj.splinter ? `<label class="cj-l" title="Splintered Summons: two creatures, each with half the Hit Points. Once per Long Rest, or restore it with a level 5+ spell slot."><input type="checkbox" ${split ? 'checked' : ''} onchange="cjSplit('${key}',this.checked)"> Splintered Summons (two, half HP each)</label>` : ''}</div>`;
+  if (cj.durable) h += `<div class="cj-row">${split ? 'First: ' : ''}${tmpBox(1, t1)}${t1 ? `<span class="cj-n">resists all damage but Force, Necrotic, Psychic and Radiant while it has these (Durable Summons)</span>` : `<span class="cj-n">Durable Summons: ${cj.tmp} Temp HP when it appears (cast with a slot)</span>`}</div>`;
+  if (split) h += `<div class="cj-row"><b>Second ${_cjE(nm)}</b> HP <b>${hp2} / ${m}</b>
+      <button class="tbtn" onclick="cjHp2('${key}',-5)">−5</button><button class="tbtn" onclick="cjHp2('${key}',-1)">−</button>
+      <input type="number" value="${hp2}" style="width:58px" onchange="cjHp2('${key}',0,parseInt(this.value)||0)">
+      <button class="tbtn" onclick="cjHp2('${key}',1)">+</button><button class="tbtn" onclick="cjHp2('${key}',5)">+5</button>
+      ${cj.durable ? tmpBox(2, t2) : ''}${hp2 <= 0 ? '<span class="cj-n" style="color:var(--red)">down</span>' : ''}</div>
+      <div class="cj-row cj-n">Both use this stat block and act on the same turn; if you lose Concentration, both disappear.</div>`;
+  return h + `</div>`;
+}
+{
+  const _r = renderSummonCard;
+  renderSummonCard = function (key) {
+    const out = _r.apply(this, arguments);
+    try { const s = cjStrip(key); if (s) return out.replace('<div class="crc-body">', '<div class="crc-body">' + s); } catch (e) {}
+    return out;
+  };
+  window.renderSummonCard = renderSummonCard;
+  // removing a summon clears its split and Temp HP
+  if (typeof removeActiveSummon === 'function') { const _x = removeActiveSummon; removeActiveSummon = function (key) { try { ['_summonSplit', '_summonHP2', '_summonTmp', '_summonTmp2'].forEach(f => { if (currentChar[f]) delete currentChar[f][key]; }); } catch (e) {} return _x.apply(this, arguments); }; window.removeActiveSummon = removeActiveSummon; }
+  const st = document.createElement('style');
+  st.textContent = `.cj-strip{border:1px solid var(--border);border-left:3px solid var(--accent);border-radius:var(--radius);padding:6px 10px;margin:0 0 10px;background:var(--bg2);font-family:var(--font-ui);font-size:12px}
+.cj-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:4px 0}.cj-l{display:inline-flex;gap:5px;align-items:center}.cj-n{color:var(--text3);font-size:11px}
+.cj-strip input[type=number]{background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:3px 5px;font:inherit}`;
+  document.head.appendChild(st);
+}
+
+// ── Horde tab ─────────────────────────────────────────────────────────────
+// Summon spells: Splintered Summons doubles the creatures and halves their HP; Durable Summons gives Temp HP.
+// Any creature from a Conjuration spell (Summon Lesser Demons' Manes…): Durable Summons as a choice.
+{
+  const _cs = hzCastSummon;
+  hzCastSummon = function () {
+    const U = HZ.ui, cj = cjConjurer(), key = U.sumK, conj = cjIsConjuration(key);
+    const split = !!(cj && cj.splinter && conj && U.cjSplit), durable = !!(cj && cj.durable && conj && U.cjDurable !== false);
+    const H = hzData(), before = new Map(H.groups.map(g => [g.id, g.hp.length]));
+    const n0 = U.sumN; if (split) U.sumN = 2 * Math.max(1, parseInt(n0) || 1);
+    try { _cs.apply(this, arguments); } finally { U.sumN = n0; }
+    const g = H.groups.find(x => x.src === 'summon:' + key && (x.hp.length !== (before.get(x.id) || 0)));
+    if (!g) return;
+    const added = g.hp.length - (before.get(g.id) || 0);
+    if (split) { g.hpMax = Math.floor(g.hpMax / 2); for (let i = g.hp.length - added; i < g.hp.length; i++) g.hp[i] = Math.floor(g.hp[i] / 2); g.split = true; }
+    if (durable) { g.durable = true; for (let i = g.hp.length - added; i < g.hp.length; i++) g.tmp[i] = Math.max(g.tmp[i] || 0, cj.tmp); }
+    if (split || durable) HZ.ui.msg += `${split ? ` Splintered Summons: two per casting, half HP each (${g.hpMax}).` : ''}${durable ? ` Durable Summons: ${cj.tmp} Temp HP each.` : ''}`;
+    _hzSave(); renderHordeTab();
+  };
+  window.hzCastSummon = hzCastSummon;
+  const _ac = hzAddCreature;
+  hzAddCreature = async function () {
+    const U = HZ.ui, cj = cjConjurer(), durable = !!(cj && cj.durable && U.cjDurableAny);
+    const H = hzData(), before = new Map(H.groups.map(g => [g.id, g.hp.length]));
+    await _ac.apply(this, arguments);
+    if (!durable) return;
+    const g = H.groups.find(x => x.hp.length !== (before.get(x.id) || 0)); if (!g) return;
+    const added = g.hp.length - (before.get(g.id) || 0);
+    g.durable = true; for (let i = g.hp.length - added; i < g.hp.length; i++) g.tmp[i] = Math.max(g.tmp[i] || 0, cj.tmp);
+    HZ.ui.msg += ` Durable Summons: ${cj.tmp} Temp HP each.`; _hzSave(); renderHordeTab();
+  };
+  window.hzAddCreature = hzAddCreature;
+  // the choices in the Add panel, and a note on Durable groups
+  const _rh = renderHordeTab;
+  renderHordeTab = function () {
+    _rh.apply(this, arguments);
+    const cj = cjConjurer(), U = HZ.ui, el = document.getElementById('horde-root'); if (!cj || !el || !U.add) return;
+    const add = [...el.querySelectorAll('.hz-box')].find(b => /Add creatures/.test(b.querySelector('.hz-bh')?.textContent || '')); if (!add) return;
+    let x = '';
+    if (U.src === 'summon' && cjIsConjuration(U.sumK)) {
+      if (cj.splinter) x += `<label title="Once per Long Rest, or restore it with a level 5+ spell slot"><input type="checkbox" ${U.cjSplit ? 'checked' : ''} onchange="HZ.ui.cjSplit=this.checked"> Splintered Summons (two per casting, half HP each)</label>`;
+      if (cj.durable) x += `<label><input type="checkbox" ${U.cjDurable !== false ? 'checked' : ''} onchange="HZ.ui.cjDurable=this.checked"> Durable Summons (+${cj.tmp} Temp HP)</label>`;
+    } else if (U.src === 'creature' && cj.durable) x += `<label title="For creatures from a Conjuration spell cast with a slot (Summon Lesser Demons, Conjure…)"><input type="checkbox" ${U.cjDurableAny ? 'checked' : ''} onchange="HZ.ui.cjDurableAny=this.checked"> From a Conjuration spell: Durable Summons (+${cj.tmp} Temp HP)</label>`;
+    if (x) { const rows = add.querySelectorAll('.hz-row'); const at = rows[1] || rows[0]; if (at) at.insertAdjacentHTML('afterend', `<div class="hz-row">${x}</div>`); }
+  };
+  window.renderHordeTab = renderHordeTab;
+}
+Object.assign(window, { cjConjurer, cjSplit, cjHp2, cjTmp, cjCast, cjStrip });
 </script>
 </body>
 </html>
