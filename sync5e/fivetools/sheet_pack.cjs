@@ -389,7 +389,10 @@ for (const [kind, L] of Object.entries(UPKINDS)) for (const e of L || []) tryAdd
   if (!from.some((f) => reaches(kind + '|' + f + '|' + S, rpId(kind, e, b)))) return;
   // only when the sheet's own text is still the older printing's (its book label can be out of date while its text is not)
   const mine = (SHEET_TXT[kind] || {})[nm]; const oldE = _byPrint.get(kind + '|' + from[0] + '|' + S);
-  if (!mine || !oldE) return; const sOld = _sim(mine, _txtOf(oldE)), sNew = _sim(mine, _txtOf(e)); if (!(sOld > sNew + 0.05)) { newerSame++; return; }
+  if (!mine || !oldE) return; const sOld = _sim(mine, _txtOf(oldE)), sNew = _sim(mine, _txtOf(e));
+  // skip only when the sheet's text is clearly the newer printing's, or the two printings say the same thing; a tie (the
+  // sheet's sample is mostly unchanged flavour text) is listed, so a reprint that only changed the rules is not missed
+  if (sNew > sOld + 0.02 || _sim(_txtOf(oldE), _txtOf(e)) > 0.95) { newerSame++; return; }
   const html = kind === 'subclass' ? (() => { try { const F = featureList(e.subclassFeatures, 'subclass', e.name); return (F._intro ? `<p>${F._intro}</p>` : '') + F.map((f) => `<p><b>${f.name}${f.level ? ' (level ' + f.level + ')' : ''}.</b> ${f.desc || ''}</p>`).join(''); } catch (err) { return ''; } })() : RH.render(e.entries || [], 0) + (e.entriesHigherLevel ? RH.render(e.entriesHigherLevel, 0) : '');
   const o = { key: 'update|' + kind + '|' + nm, name: e.name, of: kind, from: S, html };
   push('update', b, Object.assign(o, meta('update', Object.assign({}, e, { name: kind + ': ' + e.name }), b, { auto: [], todo: [`Newer printing: the sheet's ${kind} is from ${S}; ${b} reprinted it`] })));
