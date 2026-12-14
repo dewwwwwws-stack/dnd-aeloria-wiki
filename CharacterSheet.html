@@ -78899,9 +78899,9 @@ window.renderScrollsSpellPanel = renderScrollsSpellPanel;
   // pages that have a place in the bottom bar; everything else is reached from More
   const PAGE_TAB = { quickplay: 'play', 'm-spells': 'spells', 'm-bag': 'bag', 'm-char': 'char', 'm-more': 'more', 'm-allies': 'allies' };
   // full pages opened from a tab: which tab they belong to, and what the back bar says
-  const SUB_PARENT = { main: 'm-char', spells: 'm-spells', inventory: 'm-bag', companion: 'm-allies', summon: 'm-allies', wildshape: 'm-allies', forms: 'm-allies' };
+  const SUB_PARENT = { main: 'm-char', spells: 'm-spells', inventory: 'm-bag', companion: 'm-allies', summon: 'm-allies', horde: 'm-allies', wildshape: 'm-allies', forms: 'm-allies' };
   const PARENT_NAME = { 'm-char': 'Character', 'm-spells': 'Spells', 'm-bag': 'Bag', quickplay: 'Play', 'm-more': 'More', 'm-allies': 'Summons' };
-  const SUB_TITLES = { features: 'Features', tables: 'Tables', background: 'Background', feats: 'Feats', companion: 'Companion', summon: 'Summons',
+  const SUB_TITLES = { features: 'Features', tables: 'Tables', background: 'Background', feats: 'Feats', companion: 'Companion', summon: 'Summons', horde: 'Horde',
     wildshape: 'Wild Shape', forms: 'Forms', calendar: 'Aelorian Calendar', worldmap: 'World Map', 'party-overview': 'Parties', dm: 'DM panel', spells: 'All spells', inventory: 'Inventory', main: 'Full sheet' };
 
   const ICON = {
@@ -79136,7 +79136,7 @@ html.m-ui #m-backdrop.on { display: block; position: fixed; inset: 0; z-index: 1
   }
   function alliesLabel() {
     const sh = id => { const t = $(id); return !!t && t.style.display !== 'none'; };
-    if (sh('tab-summon') || sh('tab-companion')) return 'Summons';
+    if (sh('tab-summon') || sh('tab-companion') || sh('tab-horde')) return 'Summons';
     if (sh('tab-wildshape') || sh('tab-forms')) return 'Forms';
     return '';
   }
@@ -79148,6 +79148,7 @@ html.m-ui #m-backdrop.on { display: block; position: fixed; inset: 0; z-index: 1
     const rows = [];
     if (sh('tab-companion')) rows.push(row($('tab-companion').textContent.trim() || 'Companion', 'Statblock, actions and hit points', "switchPage('companion')"));
     if (sh('tab-summon')) rows.push(row('Summons', 'Statblocks and hit points for your summon spells', "switchPage('summon')"));
+    if (sh('tab-horde')) rows.push(row('Horde', 'Roll every attack at once; hit points and control timers', "switchPage('horde')"));
     if (sh('tab-wildshape')) rows.push(row('Wild Shape', 'Beast forms and uses', "switchPage('wildshape')"));
     if (sh('tab-forms')) rows.push(row('Forms', '', "switchPage('forms')"));
     const out = withYou();
@@ -79174,6 +79175,7 @@ html.m-ui #m-backdrop.on { display: block; position: fixed; inset: 0; z-index: 1
       if (tabShown('tab-tables')) rows.push(row('Tables', '', "switchPage('tables')"));
       if (tabShown('tab-companion')) rows.push(row('Companion', $('tab-companion').textContent.trim(), "switchPage('companion')"));
       if (tabShown('tab-summon')) rows.push(row('Summons', '', "switchPage('summon')"));
+      if (tabShown('tab-horde')) rows.push(row('Horde', '', "switchPage('horde')"));
       if (tabShown('tab-wildshape')) rows.push(row('Wild Shape', '', "switchPage('wildshape')"));
       if (tabShown('tab-forms')) rows.push(row('Forms', '', "switchPage('forms')"));
       secs.push(['Character', rows]);
@@ -105062,15 +105064,30 @@ function hzNecro() {
     const au = !!(key && PHB_SUBCLASSES[key] && PHB_SUBCLASSES[key].source === 'AU');
     const int = abilityMod(getAbilities().int);
     return { lv, au, int, thralls: au && lv >= 6, fort: au && lv >= 6 ? int + Math.floor(lv / 2) : 0, wither: au && lv >= 6 ? Math.max(1, int) : 0,
-      harvest: au && lv >= 10, master: au && lv >= 14, dc: 8 + getProf() + int };
+      harvest: au && lv >= 10, master: au && lv >= 14, dc: 8 + getProf() + int + (typeof getSpellDCBonus === 'function' ? getSpellDCBonus() || 0 : 0) };
   } catch (e) { return null; }
 }
 function _hzCastMod() { try { const sc = getPrimarySpellcasting(); return sc && sc.ability ? abilityMod(getAbilities()[sc.ability]) : 0; } catch (e) { return 0; } }
+// spells that create or summon creatures a player might run as a crowd: the tab appears for any character who has one
+const HZ_TRIGGER = new Set(['animate_dead', 'create_undead', 'danse_macabre', 'summon_undead', 'finger_of_death', 'summon_lesser_demons', 'summon_greater_demon', 'infernal_calling',
+  'animate_objects', 'conjure_animals', 'conjure_woodland_beings', 'conjure_minor_elementals', 'conjure_elemental', 'conjure_fey']);
+function _hzSpellKeys() {   // every spell the character can cast, from the same places the Summon tab looks (and the wizard's spellbook)
+  const out = new Set(); const add = L => (L || []).forEach(x => { const k = typeof x === 'string' ? x : x && x.key; if (k) out.add(k); });
+  try { const S = currentChar.spells || {}; add(S.known); add(S.prepared); add(S.spellbook); add(S.book); add(S.featSpells); } catch (e) {}
+  try { add(getRacialBonusSpells()); } catch (e) {}
+  try { add(getSubclassBonusSpells().filter(x => x.available !== false)); } catch (e) {}
+  try { add(getInvocationGrantedSpells()); } catch (e) {}
+  try { add(getSummonSpells()); } catch (e) {}
+  try { (currentChar.magicItems || []).forEach(it => { if (it && it.scrollSpellKey) out.add(it.scrollSpellKey); }); } catch (e) {}
+  try { (FEATURE_GRANTED_SPELLS || []).forEach(([sub, lv, , keys]) => { const [c, sb] = String(sub).split('/'); const e = getAllClasses().find(x => _wowIs(String(x.class || '').toLowerCase().trim(), c) && (!sb || getSubclassKey(c, String(x.subclass || '').toLowerCase()) === sub)); if (e && (e.levels || []).length >= lv) (keys || []).forEach(k => out.add(k)); }); } catch (e) {}
+  return out;
+}
 function hordeTabWanted() {
   try {
     if (currentChar && currentChar.horde && (currentChar.horde.groups || []).some(g => (g.hp || []).length)) return true;
-    const many = new Set(['animate_dead', 'create_undead', 'danse_macabre', 'summon_lesser_demons', 'animate_objects']);   // spells that make many creatures (2024 Conjure Animals etc. make one spirit)
-    return getSummonSpells().some(s => many.has(s.key)) || !!hzNecro();
+    if (hzNecro()) return true;
+    const have = _hzSpellKeys(); for (const k of HZ_TRIGGER) if (have.has(k)) return true;
+    return false;
   } catch (e) { return false; }
 }
 function updateHordeTabVisibility() {
@@ -105167,7 +105184,7 @@ function hzAdvance(h) {
   H.groups.forEach(g => {
     (g.batches || []).forEach(b => {
       const end = b.at + b.h; if (!(end > before && end <= H.clock)) return;
-      if (b.kind === 'ends') { const n = Math.min(b.n, g.hp.length); for (let i = 0; i < n; i++) { g.hp.pop(); g.tmp.pop(); } b.n = 0; notes.push(`${n} ${g.name} collapse: ${HZ_SPELLS[b.spell]?.name || 'the spell'} ended`); }
+      if (b.kind === 'ends') { const n = Math.min(b.n, g.hp.length); for (let i = 0; i < n; i++) { g.hp.pop(); g.tmp.pop(); } b.n = 0; notes.push(`${n} ${g.name} gone: ${HZ_SPELLS[b.spell]?.name || SUMMON_SPELL_DEFS?.[b.spell]?.name || 'the spell'} ended`); }
       else notes.push(`${b.n} ${g.name} are no longer under your control`);
     });
     g.batches = (g.batches || []).filter(b => b.n > 0);
@@ -105198,13 +105215,13 @@ function hzRollAttack() {
   if (!targets.length) { HZ.ui.msg = 'Add a target first (name and AC).'; renderHordeTab(); return; }
   const extra = hzParseExtra(O.dmgX);
   const res = targets.map(t => ({ id: t.id, name: t.name || 'Target', ac: +t.ac || 10, start: t.hp === '' || t.hp == null ? null : +t.hp, left: t.hp === '' || t.hp == null ? null : +t.hp,
-    cap: +t.cap || 0, who: new Set(), atk: 0, hit: 0, crit: 0, nat1: 0, dmg: {}, total: 0, rows: [], down: false,
+    cap: +t.cap || 0, who: new Set(), atk: 0, hit: 0, crit: 0, nat1: 0, dmg: {}, total: 0, rows: [], down: !(t.hp === '' || t.hp == null) && +t.hp <= 0,
     resT: _hzList(t.res), immT: _hzList(t.imm), vulT: _hzList(t.vul), adv: t.adv || '' }));
   let idle = 0, creatures = 0;
   const avail = r => !r.down && (!r.cap || r.who.size < r.cap);
   H.groups.forEach(g => {
     if (g.attackOn === false) return;
-    const n = Math.min(hzControlled(g), g.useN ? +g.useN : Infinity);
+    const n = Math.min(hzControlled(g), g.useN === '' || g.useN == null ? Infinity : Math.max(0, +g.useN || 0));
     const routine = []; (g.attacks || []).forEach((a, i) => { for (let j = 0; j < (+a.per || 0); j++) routine.push(i); });
     if (!routine.length) return;
     const wither = nec && nec.wither && O.wither && g.type === 'undead' ? nec.wither : 0;
@@ -105319,7 +105336,7 @@ function hzBolster() {
 }
 function hzHeal(gid) {
   const H = hzData(), g = H.groups.find(x => x.id === gid); if (!g) return;
-  const amt = parseInt(prompt(`Heal how much? (Undead Vitality: the spell slot's level + your Wizard level)`, String((hzNecro() || {}).lv ? (hzNecro().lv + 3) : '')) || '0'); if (!(amt > 0)) return;
+  const amt = parseInt(prompt(`Heal how much?${(hzNecro() || {}).au ? ' (Undead Vitality: the level of the spell slot you used + your Wizard level)' : ''}`, '') || '0'); if (!(amt > 0)) return;
   const n = parseInt(prompt('How many of them? (most wounded first)', '1') || '0'); if (!(n > 0)) return;
   g.hp.map((v, i) => [v, i]).sort((a, b) => a[0] - b[0]).slice(0, n).forEach(([, i]) => { g.hp[i] = Math.min(g.hpMax, g.hp[i] + amt); });
   _hzSave(); renderHordeTab();
@@ -105363,6 +105380,37 @@ async function hzCast() {
   } catch (e) { HZ.ui.msg = String(e.message || e); }
   HZ.ui.busy = false; _hzSave(); renderHordeTab(); updateHordeTabVisibility();
 }
+// a "Summon X" spell's spirit from the Summon tab's own definitions, as a horde group
+function _hzSpellAtk() { try { const sc = getPrimarySpellcasting(); return abilityMod(getAbilities()[sc.ability]) + getProf() + (typeof getSpellAtkBonus === 'function' ? getSpellAtkBonus() || 0 : 0); } catch (e) { return 0; } }
+function hzSummonSpells() {
+  const have = _hzSpellKeys();
+  return Object.entries(typeof SUMMON_SPELL_DEFS !== 'undefined' ? SUMMON_SPELL_DEFS : {}).filter(([k, d]) => d && !d.noStatBlock && !HZ_SPELLS[k] && typeof d.attacks === 'function' && have.has(k)).map(([k, d]) => [k, d]);
+}
+function hzFromSummon(key, lv, form) {
+  const d = SUMMON_SPELL_DEFS[key], v = x => typeof x === 'function' ? x(lv, form) : x;
+  const sc = v(d.scores) || { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 }, mod = _hzCastMod(), atk = _hzSpellAtk();
+  const attacks = (v(d.attacks) || []).map(a => { const m = /^(\d+)d(\d+)\s*([+-]\s*\d+)?/.exec(String(a.dmg || '').replace(/\s/g, '')) || [];
+    const plusMod = /spellcasting ability modifier/i.test(a.note || '');
+    return { name: a.name, bonus: a.bonus == null ? atk : +a.bonus, ranged: /\d{2,}\s*ft/.test(a.range || '') && !/^5 ft/.test(a.range || ''), range: a.range || '',
+      parts: [{ n: +m[1] || 0, die: +m[2] || 0, mod: (m[3] ? +m[3].replace(/\s/g, '') : 0) + (plusMod ? mod : 0), type: String(a.type || '').toLowerCase().split(/[\s(,]/)[0] || 'force' }], note: plusMod ? '' : a.note || '', per: 0 }; });
+  if (attacks.length) attacks[0].per = Math.max(1, typeof d.multiattack === 'function' ? d.multiattack(lv, form) || 1 : 1);
+  const saves = {}; HZ_AB.forEach(a => { saves[a] = Math.floor(((sc[a] || 10) - 10) / 2); });
+  return { k: 'summon:' + key + ':' + (form || '') + ':' + lv, name: (d.creatureName || d.name) + (form ? ` (${form})` : ''), type: String(v(d.type) || '').toLowerCase().split(/[\s,]/)[0],
+    ac: parseInt(v(d.ac)) || 10, hp: parseInt(v(d.hp)) || 1, hd: Math.max(1, Math.round((parseInt(v(d.hp)) || 1) / 5.5)), saves, vul: _hzTypes(v(d.vulnerabilities)), res: _hzTypes(v(d.resistances)),
+    imm: _hzTypes(v(d.immunities)), fort: false, attacks, other: [] };
+}
+function hzCastSummon() {
+  const U = HZ.ui, key = U.sumK, d = SUMMON_SPELL_DEFS[key]; if (!d) return;
+  const lv = Math.max(d.minSlot || 1, +U.slot || d.minSlot || 1), form = U.sumF || (d.forms || [])[0] || '', n = Math.max(1, parseInt(U.sumN) || 1);
+  const sb = hzFromSummon(key, lv, form), H = hzData(), nec = hzNecro();
+  const g = hzGroupOf(sb, 'summon:' + key);
+  if (key === 'summon_undead') { g.necroSpell = true; if (nec && nec.fort) g.hpB = nec.fort; }
+  for (let i = 0; i < n; i++) { g.hp.push(sb.hp + (g.hpB || 0)); g.tmp.push(0); }
+  g.hpMax = sb.hp + (g.hpB || 0);
+  g.batches.push({ n, at: H.clock, h: 1, kind: 'ends', spell: key, lv });
+  HZ.ui.msg = `${n} × ${sb.name} (level ${lv}) added for 1 hour (Concentration)${g.hpB ? `, +${g.hpB} HP each (Undead Fortitude)` : ''}.`;
+  _hzSave(); renderHordeTab(); updateHordeTabVisibility();
+}
 function hzCastCap(src, eff) {
   if (src === 'animate_dead') { const n = 1 + 2 * (eff - 3); return { n, text: `level ${eff} animates up to ${n}` }; }
   if (src === 'danse_macabre') { const n = 5 + 2 * (eff - 5); return { n, text: `level ${eff} animates up to ${n}` }; }
@@ -105395,7 +105443,7 @@ function hzSet(path, v) {   // 'opt.adv', 't.<id>.ac', 'g.<id>.adv', 'g.<id>.a.<
   if (p[0] === 'opt') H.opt[p[1]] = v;
   else if (p[0] === 't') { const t = H.targets.find(x => x.id === p[1]); if (t) t[p[2]] = v; }
   else if (p[0] === 'g') { const g = H.groups.find(x => x.id === p[1]); if (!g) return; if (p[2] === 'a') g.attacks[+p[3]][p[4]] = v; else g[p[2]] = v; }
-  else if (p[0] === 'u') HZ.ui[p[1]] = v;
+  else if (p[0] === 'u') { HZ.ui[p[1]] = v; if (p[1] === 'sumK') HZ.ui.sumF = ''; }
   else if (p[0] === 'h') { HZ.ui.h = HZ.ui.h || {}; HZ.ui.h[p[1]] = v; }
   if (p[0] !== 'u' && p[0] !== 'h') _hzSave();
 }
@@ -105416,7 +105464,7 @@ function _hzHpLine(g) {
 function _hzBatchLine(g) {
   const H = hzData(); if (!(g.batches || []).length) return '';
   return g.batches.slice().sort((a, b) => (a.at + a.h) - (b.at + b.h)).map(b => {
-    const left = b.at + b.h - H.clock, sp = HZ_SPELLS[b.spell] || {};
+    const left = b.at + b.h - H.clock, sp = HZ_SPELLS[b.spell] || (typeof SUMMON_SPELL_DEFS !== 'undefined' && SUMMON_SPELL_DEFS[b.spell]) || {};
     const cls = left <= 0 ? 'hz-bad' : left <= (b.kind === 'ends' ? 0.5 : 4) ? 'hz-warn' : '';
     return `<span class="hz-chip ${cls}">${b.n} · ${_hzE(sp.name || '')} ${b.lv ? 'L' + b.lv : ''} · ${left <= 0 ? (b.kind === 'ends' ? 'ended' : 'NOT controlled') : `${left} h left`}</span>`;
   }).join('');
@@ -105444,8 +105492,16 @@ function renderHordeTab() {
   const sp = HZ_SPELLS[U.src], eff = +U.slot + (U.src === 'animate_dead' && nec && nec.thralls && U.thralls ? 1 : 0);
   h += `<div class="hz-box"><div class="hz-bh"><b>Add creatures</b><button class="tbtn" onclick="HZ.ui.add=!HZ.ui.add;renderHordeTab()">${U.add ? 'Hide' : 'Show'}</button></div>`;
   if (U.add) {
-    h += `<div class="hz-row">${sel('u.src', U.src, [['animate_dead', 'Animate Dead'], ['create_undead', 'Create Undead'], ['danse_macabre', 'Danse Macabre'], ['creature', 'Any creature (bestiary)']], true)}`;
-    if (sp) {
+    const sums = hzSummonSpells();
+    h += `<div class="hz-row">${sel('u.src', U.src, [['animate_dead', 'Animate Dead'], ['create_undead', 'Create Undead'], ['danse_macabre', 'Danse Macabre']].concat(sums.length ? [['summon', 'A Summon spell (' + sums.map(([, d]) => d.name).join(', ') + ')']] : []).concat([['creature', 'Any creature (bestiary)']]), true)}`;
+    if (U.src === 'summon' && sums.length) {
+      if (!sums.some(([k]) => k === U.sumK)) { U.sumK = sums[0][0]; U.sumF = ''; }
+      const d = SUMMON_SPELL_DEFS[U.sumK]; if (+U.slot < (d.minSlot || 1)) U.slot = d.minSlot || 1;
+      h += ` ${sel('u.sumK', U.sumK, sums.map(([k, x]) => [k, x.name]), true)} at level ${sel('u.slot', U.slot, [1, 2, 3, 4, 5, 6, 7, 8, 9].filter(l => l >= (d.minSlot || 1)).map(l => [l, l]), true)}
+        ${(d.forms || []).length ? sel('u.sumF', U.sumF || d.forms[0], d.forms.map(f => [f, f])) : ''} × <input type="number" min="1" style="width:56px" value="${_hzE(U.sumN || 1)}" onchange="HZ.ui.sumN=this.value">
+        <button class="vt-give" style="flex:none;padding:6px 14px" onclick="hzCastSummon()">Add</button></div>
+        <div class="hz-row hz-note">Each casting makes one; add several if you have several going (other casters, a Staff, a Scroll). They last 1 hour (Concentration). Numbers as on your Summon tab.</div>`;
+    } else if (sp) {
       if (+U.slot < sp.min) U.slot = sp.min;
       h += ` at level ${sel('u.slot', U.slot, [3, 4, 5, 6, 7, 8, 9].filter(l => l >= sp.min).map(l => [l, l]), true)}`;
       if (U.src === 'animate_dead' && nec && nec.thralls) h += ` <label><input type="checkbox" ${U.thralls ? 'checked' : ''} onchange="hzRerender('u.thralls',this.checked)"> Undead Thralls (+1 level)</label>`;
@@ -105564,7 +105620,7 @@ function renderHordeTab() {
 @media (max-width:600px){.hz-row input[type=text]{width:110px!important}}`;
   document.head.appendChild(css);
 }
-Object.assign(window, { HZ, hzData, hzNecro, renderHordeTab, updateHordeTabVisibility, hordeTabWanted, hzAdvance, hzRollAttack, hzHurt, hzExtinguish, hzHarvest, hzBolster, hzHeal, hzRemove,
+Object.assign(window, { hzCastSummon, hzSummonSpells, HZ, hzData, hzNecro, renderHordeTab, updateHordeTabVisibility, hordeTabWanted, hzAdvance, hzRollAttack, hzHurt, hzExtinguish, hzHarvest, hzBolster, hzHeal, hzRemove,
   hzReassert, hzCast, hzAddCreature, hzFind, hzSet, hzRerender, hzTarget, hzStatblock, hzFromSb, _hzSave });
 </script>
 </body>
