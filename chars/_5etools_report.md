@@ -18,15 +18,9 @@ Nothing new since the last sync.
 
 ## New for the sheet
 
-Added to the sheet's own lists from official books: 1 spells, 5 feats, 4 backgrounds, 73 species, 11 classes, 27 subclasses, 3 maneuvers, 186 rules. Playtest and homebrew books add theirs once you tick them "Add to the sheet" in Vault > Sources (available: 102 spells, 147 feats, 18 backgrounds, 114 species, 20 classes, 217 subclasses, 28 invocations, 9 maneuvers, 2 metamagic options, 16 Arcane Shots, 6 runes, 389 rules, 3 newer printings of what the sheet has (Vault > New from 5e.tools)).
+Added to the sheet's own lists from official books: 1 spells, 5 feats, 4 backgrounds, 73 species, 11 classes, 27 subclasses, 3 maneuvers, 186 rules. Playtest and homebrew books add theirs once you tick them "Add to the sheet" in Vault > Sources (available: 102 spells, 147 feats, 18 backgrounds, 114 species, 20 classes, 216 subclasses, 28 invocations, 9 maneuvers, 2 metamagic options, 16 Arcane Shots, 6 runes, 389 rules).
 
 Check them in Vault > New from 5e.tools: each shows what was wired automatically and what is still text only.
-
-### New from playtest, homebrew and D&D Beyond Drops books
-
-Not on the sheet until the book is ticked "Add to the sheet" in Vault > Sources (and "Players may browse" for players to see it in the library).
-
-- **XUA26UO3** Unearthed Arcana 2026: Underdark Options 3: 2 newer printings of what the sheet has (Vault > New from 5e.tools) (Circle of Spores, Freedom Domain, Imaskarcanist)
 
 ## 5e.tools library (DM only)
 
