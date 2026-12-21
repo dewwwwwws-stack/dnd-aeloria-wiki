@@ -30986,7 +30986,8 @@ function renderSavesBlock() {
     const drunkPen      = getDrunkennessSavePenalty(s.key);
     const itemSaveBonus = getMagicItemSaveBonusByAbility(s.key);
     const itemAllBonus = getMagicItemSaveBonus(), auraBonus = getAuraOfProtectionBonus();
-    const total        = mod + (isProficient ? prof : 0) - exPen - drunkPen + itemAllBonus + itemSaveBonus + auraBonus;
+    const _stSv = typeof _aeStyleSaveBonus === 'function' ? _aeStyleSaveBonus(s.key) : null;   // fighting styles (Swashbuckling Flourish)
+    const total        = mod + (isProficient ? prof : 0) - exPen - drunkPen + itemAllBonus + itemSaveBonus + auraBonus + (_stSv ? _stSv.val : 0);
     const totalStr     = (total >= 0 ? '+' : '') + total;
     const condEffect   = getConditionSaveEffect(s.key);
     const itemAdvSources = getSaveAdvantageSources(s.key);
@@ -31001,6 +31002,7 @@ function renderSavesBlock() {
     if (itemSaveBonus) parts.push(`Item ${itemSaveBonus >= 0 ? '+' : ''}${itemSaveBonus}`);
     if (itemAllBonus) parts.push(`Item ${itemAllBonus >= 0 ? '+' : ''}${itemAllBonus}`);
     if (auraBonus) parts.push(`Aura of Protection +${auraBonus}`);
+    if (_stSv) parts.push(`${_stSv.label} ${_stSv.val >= 0 ? '+' : ''}${_stSv.val}`);
     let formula = parts.join(' + ').replace('+ \u2212', '\u2212') + ` = ${totalStr}`;
     if (condEffect.autoFail) formula += ` · Auto-fails - ${condEffect.sources.join(', ')}`;
     else if (condEffect.disadvantage) formula += ` · Disadvantage - ${condEffect.sources.join(', ')}`;
@@ -106021,6 +106023,47 @@ try { const bi = (PHB_CLASS_RESOURCES.bard || []).find(r => r.id === 'bardic_ins
 // the DM unlocking the panel puts the book's content in for the Vault and DM panel
 if (typeof verifyDMPin === 'function') { const _v = verifyDMPin; verifyDMPin = async function () { const r = await _v.apply(this, arguments); try { setTimeout(aeRefresh, 50); } catch (e) {} return r; }; window.verifyDMPin = verifyDMPin; }
 if (typeof toggleViewAsPlayer === 'function') { const _t = toggleViewAsPlayer; toggleViewAsPlayer = function () { const r = _t.apply(this, arguments); try { _spApply(); } catch (e) {} return r; }; window.toggleViewAsPlayer = toggleViewAsPlayer; }
+
+// ── Fighting styles (the book adds four for fighters, paladins and rangers; in 2024 terms these are Fighting Style feats) ──
+const AE_STYLES = {"styles": {"Close-Quarters Combat": "You excel at fighting in the cramped quarters of a ship's hold. You have advantage on attack rolls when at least three spaces adjacent to you contain hostile creatures or impassable terrain.", "Double-Action Gunslinger": "When you take the Attack action and attack with a firearm that you're holding in one hand, you can use a bonus action to attack with a different firearm that you're holding in the other hand. You don't add your ability modifier to the damage of the bonus attack, unless that modifier is negative.", "Submerged Lunge": "You've trained to use thrusting weapons to great effect while fighting beneath the waves. While submerged, you have advantage on attack rolls against creatures that don't have a swimming speed. Additionally, you deal one additional weapon damage die when you deal piercing damage with a melee attack while submerged.", "Swashbuckling Flourish": "You're a showboater who dazzles enemies with style. While wearing light or no armor and wielding no shield, you add your Charisma modifier to your Armor Class and Dexterity saving throws."}, "intro": "Warriors within the Aetherial Expanse have developed new fighting techniques to survive the threats of this wondrous part of the Astral Plane. When fighters, paladins, or rangers choose a Fighting Style, the following new styles are added to their list of options."};
+const AE_STYLE_DROPS = ['fighting_style', 'fighting_style_paladin', 'fighting_style_ranger', 'fighting_style_champion'];
+{ const _i = aeInstall; aeInstall = function () { _i.apply(this, arguments);
+    try { if (!_SP.files.__ae_feat) _SP.files.__ae_feat = { h: 'ae1', kind: 'feat', rows: Object.entries(AE_STYLES.styles).map(([n, d]) => {
+      const key = 'ae_' + n.toLowerCase().replace(/[^a-z]+/g, '_') + '_style';
+      return { key, name: n, _b: 'AE', _ae: true, _k: 'feat|' + n.toLowerCase() + '|ae',
+        feat: { name: n, type: 'style', category: 'Fighting Style', prereq: 'Fighting Style Feature', minLevel: null, desc: d, asi: {}, skills: [], source: 'AE' } }; }) }; } catch (e) {}
+    aeStylesSync(); };
+  window.aeInstall = aeInstall; }
+// the class Fighting Style dropdowns list the book's styles while the book is on (a character who already chose one keeps it)
+function aeStylesSync() {
+  try {
+    const on = aeOn(), cc = (typeof currentChar !== 'undefined' && currentChar && currentChar.class_choices) || {};
+    Object.entries(AE_STYLES.styles).forEach(([n, d]) => { if (typeof FIGHTING_STYLE_DESCS !== 'undefined') FIGHTING_STYLE_DESCS[n] = d; });
+    const defs = [];
+    Object.values(PHB_CLASS_CHOICES || {}).forEach(list => (Array.isArray(list) ? list : []).forEach(def => { if (def && AE_STYLE_DROPS.includes(def.id) && Array.isArray(def.options)) defs.push(def); }));
+    defs.forEach(def => Object.keys(AE_STYLES.styles).forEach(n => {
+      const want = on || Object.values(cc).includes(n), has = def.options.includes(n);
+      if (want && !has) { const at = def.options.findIndex(o => /Warrior$/.test(o)); if (at >= 0) def.options.splice(at, 0, n); else def.options.push(n); }
+      if (!want && has) def.options.splice(def.options.indexOf(n), 1);
+    }));
+  } catch (e) { console.warn('[AE] styles', e); }
+}
+aeStylesSync();
+{ const _r = aeRefresh; aeRefresh = async function () { const out = await _r.apply(this, arguments); aeStylesSync(); return out; }; window.aeRefresh = aeRefresh; }
+// Swashbuckling Flourish: + Charisma modifier to AC and Dexterity saves in light or no armor with no shield
+function _aeFlourish() {
+  try {
+    if (!currentChar || !getKnownFightingStyles().has('Swashbuckling Flourish')) return null;
+    const m = currentChar.ac_method || 'base';
+    if (['medium', 'heavy'].includes(m)) return null;
+    if (document.getElementById('ci-shield')?.checked) return null;
+    return abilityMod(getAbilities().cha);
+  } catch (e) { return null; }
+}
+{ const _a = _sfxACBonus; _sfxACBonus = function () { const r = _a.apply(this, arguments); const f = _aeFlourish();
+    if (f) { r.val += f; r.labels.push('Swashbuckling Flourish ' + (f >= 0 ? '+' : '') + f); } return r; };
+  window._sfxACBonus = _sfxACBonus; }
+window._aeStyleSaveBonus = function (ab) { if (ab !== 'dex') return null; const f = _aeFlourish(); return f ? { val: f, label: 'Swashbuckling Flourish' } : null; };
 </script>
 </body>
 </html>
