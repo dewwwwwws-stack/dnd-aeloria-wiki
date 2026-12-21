@@ -104808,13 +104808,18 @@ const SG_FINISH_LABELS = { none: 'Standard', gilded: 'Gilded Tome', astral: 'Ast
 let _sgFinishNow = 'none', _sgFinN = 0;
 
 let _sgFinishHold = null;   // the finish to keep while Render or Lines is being changed
+// with no character open (the DM browsing the Vault), the three choices are remembered in this browser instead
+const _SG_NOCHAR = 'sgPrefs.noChar';
+function _sgNoChar() { try { return JSON.parse(localStorage.getItem(_SG_NOCHAR) || '{}') || {}; } catch (e) { return {}; } }
+function _sgNoCharSet(o) { try { localStorage.setItem(_SG_NOCHAR, JSON.stringify(Object.assign(_sgNoChar(), o))); } catch (e) {} }
 function _sgFinishPref() {
   if (_sgFinishHold) return _sgFinishHold;
-  const p = currentChar && currentChar.spellGlyphPrefs;
+  const p = currentChar ? currentChar.spellGlyphPrefs : _sgNoChar();
   return p && SG_FINISHES.includes(p.finish) ? p.finish : 'none';
 }
 function setSpellGlyphFinish(f) {
-  if (!currentChar || !SG_FINISHES.includes(f)) return;
+  if (!SG_FINISHES.includes(f)) return;
+  if (!currentChar) { _sgNoCharSet({ finish: f }); if (_spellDetailKey) { const sp = PHB_SPELL_LIST.find(s => s.key === _spellDetailKey); const p2 = resolveSpellGlyphPrefs(); if (sp) renderSpellDetailGlyph(sp, p2.style, p2.format); } try { _vGlyphReset(); } catch (e) {} return; }
   const pr = typeof resolveSpellGlyphPrefs === 'function' ? resolveSpellGlyphPrefs() : { style: 'skilled', format: 'arcane' };
   currentChar.spellGlyphPrefs = Object.assign({ style: pr.style, format: pr.format }, currentChar.spellGlyphPrefs || {}, { finish: f });
   if (typeof debouncedSave === 'function') debouncedSave();
@@ -104824,7 +104829,12 @@ window.setSpellGlyphFinish = setSpellGlyphFinish;
 // changing Render or Lines keeps the finish
 // (the original replaces spellGlyphPrefs with just style and format and redraws straight away, so the finish is
 // held for that redraw and written back afterwards)
+{ const _r = resolveSpellGlyphPrefs; resolveSpellGlyphPrefs = function () {
+    if (!currentChar) { const n = _sgNoChar(); if (n.style && n.format) return { style: n.style, format: n.format, source: 'browser' }; }
+    return _r.apply(this, arguments); };
+  window.resolveSpellGlyphPrefs = resolveSpellGlyphPrefs; }
 { const _o = setSpellGlyphPrefs; setSpellGlyphPrefs = function (style, format) {
+    if (!currentChar) { _sgNoCharSet({ style, format }); if (_spellDetailKey) { const sp = PHB_SPELL_LIST.find(s => s.key === _spellDetailKey); if (sp) renderSpellDetailGlyph(sp, style, format); } try { _vGlyphReset(); } catch (e) {} return; }
     const f = _sgFinishPref();
     _sgFinishHold = f;
     try { _o.apply(this, arguments); } finally { _sgFinishHold = null; }
@@ -105004,6 +105014,16 @@ function _sgApplyFinish(svg, school, fin, fmt) {
     } catch (e) {}
   };
   window.renderSpellDetailGlyph = renderSpellDetailGlyph; }
+
+// the Vault's spell cards use the chosen finish as well
+function _vGlyphReset() { try { Object.keys(_vGlyphCache).forEach(k => delete _vGlyphCache[k]); if (typeof _V !== 'undefined' && _V.tab === 'spells' && typeof vaultDraw === 'function') vaultDraw('keep'); } catch (e) {} }
+{ const _v = _vSpellSvg; _vSpellSvg = function (d) {
+    const f = _sgFinishPref(), p = resolveSpellGlyphPrefs(), k = d.key + '|' + p.style + '|' + p.format + '|' + f;
+    if (f === 'none') return _v.apply(this, arguments);
+    if (k in _vGlyphCache) return _vGlyphCache[k];
+    _sgFinishNow = f; try { return (_vGlyphCache[k] = SpellGlyph.render(d, p.style, p.format) || ''); } catch (e) { return ''; } finally { _sgFinishNow = 'none'; } };
+  window._vSpellSvg = _vSpellSvg; }
+{ const _s = setSpellGlyphFinish; setSpellGlyphFinish = function () { const r = _s.apply(this, arguments); try { _vGlyphReset(); } catch (e) {} return r; }; window.setSpellGlyphFinish = setSpellGlyphFinish; }
 </script>
 <script>// ═══════════════════════════════════════════════════════════════════════
 // SPELL WINDOW ON iPHONE (step 91)
