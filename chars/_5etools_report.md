@@ -1,8 +1,8 @@
-# 5e.tools sync — 2026-12-14
+# 5e.tools sync — 2026-12-21
 
 **5 magic items, 0 gear, 0 valuables, 0 mounts/vehicles, 0 weapons, 0 armour** on top of the sheet as last built.
 
-From: 5etools-src 01b77a4 2026-12-05, homebrew 5f8a387 2026-12-13, unearthed-arcana 1b8d635 2026-12-10
+From: 5etools-src 01b77a4 2026-12-05, homebrew cc3fb85 2026-12-20, unearthed-arcana 1b8d635 2026-12-10
 
 ## What changed
 
@@ -14,7 +14,7 @@ Nothing new since the last sync.
 
 ## Homebrew
 
-1,590 homebrew books are listed on Vault > Sources (names and what each has, no contents). Contents are stored for the 25 you approved: Bnd, BndD, BndD-2605, BndD-2606, BndD-2607, BndD-2608, BndD-2609, BndD-2610, BndD-2611, BndD-2612, BndMBG3, BndMDL, BndMEE, BndMUD, CBT, DoDk, Homebrew, MoDk, OSW:HAP, TDCSR, TGS1'24, TGS2, TGS3, TGS4, TGS5.
+1,593 homebrew books are listed on Vault > Sources (names and what each has, no contents). Contents are stored for the 25 you approved: Bnd, BndD, BndD-2605, BndD-2606, BndD-2607, BndD-2608, BndD-2609, BndD-2610, BndD-2611, BndD-2612, BndMBG3, BndMDL, BndMEE, BndMUD, CBT, DoDk, Homebrew, MoDk, OSW:HAP, TDCSR, TGS1'24, TGS2, TGS3, TGS4, TGS5.
 
 ## New for the sheet
 
