@@ -61008,6 +61008,14 @@ function onFeatSlotFeatChange(id, value) {
   if (!currentChar.featSlots) currentChar.featSlots = {};
   const prevFeat = currentChar.featSlots[id]?.feat;
   if (!currentChar.featSlots[id]) currentChar.featSlots[id] = { choice:'feat' };
+  // A different feat starts with a clean slate: the old feat's choices (its +1, a Resilient saving throw, skills)
+  // and the proficiencies they granted go with it. Before, they stayed, and the config window reopened with them,
+  // so e.g. Resilient (Con) changed to Speedy kept Constitution save proficiency.
+  if (prevFeat !== value && currentChar.featSlots[id].featDetail) {
+    removeFeatDetailEffects(id);
+    delete currentChar.featSlots[id].featDetail;
+    if (typeof rebuildFeatDetailAbilityLayer === 'function') rebuildFeatDetailAbilityLayer();
+  }
   currentChar.featSlots[id].feat = value;
 
   // Switching this slot to a different feat (or clearing it) drops
@@ -69046,7 +69054,9 @@ function getTitanFormCards() {
   const wisScore = abs.wis;
   const wisMod = abilityMod(wisScore);
   const prof = getProf();
-  const dc = 8 + prof + wisMod;
+  // your spell save DC and spell attack modifier, with item bonuses (Rend's attack "equals your spell attack modifier")
+  const dc = 8 + prof + wisMod + (typeof getSpellDCBonus === 'function' ? getSpellDCBonus() : 0);
+  const spellAtk = prof + wisMod + (typeof getSpellAtkBonus === 'function' ? getSpellAtkBonus() : 0);
 
   // Rend: 1d8, 2d8 at Druid level 6, 3d8 at 12
   const rendDmg = (druidLv >= 12 ? 3 : druidLv >= 6 ? 2 : 1) + 'd8';
@@ -69071,7 +69081,7 @@ function getTitanFormCards() {
   const siege = { name: 'Siege Monster', desc: 'You deal double damage to objects and structures.' };
 
   const common = {
-    crNum: 0, cr: '—', proficiencyBonus: prof, scores,
+    crNum: 0, cr: '—', proficiencyBonus: prof, scores, spellAtk, spellDC: dc, wisMod, druidLv,
     senses: 'Darkvision 60 ft.', languages: "Your languages don't change.", skills: {},
     type: "Special (Your Creature Type and Alignment Don't Change)"
   };
@@ -81044,7 +81054,7 @@ html.m-ui body.preview-readonly [data-m-view-input] { cursor: text !important; }
   window.addEventListener('click', onSheetClick, true);
 
   // ── dice in text: wrap NdM (+K) so it can be clicked ─────────────────
-  const SCAN_ROOTS = '#page-main.active, #page-quickplay.active, #page-spells.active, #page-features.active, #page-feats.active, #page-inventory.active, #page-companion.active, #page-summon.active, #page-wildshape.active, #page-forms.active, #spell-detail-body, #qp-body .qp-text, #qp-body .qp-sm, #qp-body .qp-upbox, #qp-body .qp-full, #qp-body .qp-itemtext, #m-detail-modal, .modal-overlay:not(.hidden) .modal-box, .item-detail-overlay:not(.hidden)';
+  const SCAN_ROOTS = '#page-main.active, #page-quickplay.active, #page-spells.active, #page-features.active, #page-feats.active, #page-inventory.active, #page-companion.active, #page-summon.active, #page-wildshape.active, #page-titan.active, #page-forms.active, #spell-detail-body, #qp-body .qp-text, #qp-body .qp-sm, #qp-body .qp-upbox, #qp-body .qp-full, #qp-body .qp-itemtext, #m-detail-modal, .modal-overlay:not(.hidden) .modal-box, .item-detail-overlay:not(.hidden)';
   const SKIP = 'script, style, textarea, input, select, option, button, .dr-dice, .dr-satk, [contenteditable]:not([contenteditable="false"]), svg, .modal-title, h1, h2, h3, .attack-stat, #qp-body td[data-label], label, .qp-chip, .qp-stat, .skill-row, .save-row, .ability-row, .dr-cell, .dr-abcell, .dr-tag, .sp-browser-name, .sp-name, .feat-card-name, .inv-row-name';
   function labelFor(node) {
     const el = node.parentElement;
@@ -103066,13 +103076,35 @@ function renderTitanFormBlock(b) {
   const max = typeof getWildShapeUsesMax === 'function' ? getWildShapeUsesMax() : 0;
   const used = parseInt(currentChar._wsUsesUsed) || 0;
   const temp = parseInt(String(b.hp)) || 0;
+  const ownInit = parseInt(String(document.getElementById('disp-init')?.textContent || '').replace('\u2212', '-'));
+  const initB = abilityMod(scores[1]) + (isNaN(ownInit) ? 0 : ownInit - abilityMod(abs.dex));
+  const initTag = `<span class="dr-tag" data-kind="check" data-name="Initiative" data-bonus="${initB}" title="Roll Initiative (1d20${initB >= 0 ? '+' : ''}${initB})">${initB >= 0 ? '+' : ''}${initB}</span>`;
   const abil = scores.map((v, i) => { const md = abilityMod(v);
     // your saving throws are your own in a Titan Form; Str and Dex use the new scores
     const sv = (i < 2 ? md : abilityMod(abs[keys[i]])) + (saveProf(keys[i]) ? prof : 0);
     return `<div><div class="crc-ab">${names[i]}</div><div class="crc-sc">${v}</div><div class="crc-md">${crChk(md, names[i])}</div><div class="crc-svl">Save ${crSave(sv, names[i])}</div></div>`; }).join('');
-  const entry = t => `<div class="crc-entry"><strong>${_ttE(t.name)}.</strong> ${_ttE(t.desc).replace(/\n/g, '<br>')}</div>`;
-  const atk = a => { const bonus = strMod + prof;
-    return `<div class="crc-entry"><strong>${_ttE(a.name)}.</strong> ${crAtk(bonus, `Melee Attack Roll: ${modSign(bonus)}`)}, reach ${_ttE(String(a.range || '').replace(/^.*reach\s*/i, '').replace(/\)$/, '')) || '10 ft.'} <em>Hit:</em> ${_ttE(String(a.dmg).replace(/\s+\w+$/, ''))}${strMod ? ' ' + modSign(strMod) : ''} ${_ttE(a.dmgType)} damage.</div>`; };
+  const label = n => `${n} (${String(b.name).replace(/^Titan Form:\s*/, '')})`;
+  const maxSlot = Math.min(9, Math.ceil((b.druidLv || 1) / 2));
+  // "2d10 Radiant damage per level of the spell slot expended": one roll per slot level you can spend
+  const perSlot = (t) => {
+    const m = /(\d+)d(\d+)\s+(?:[A-Z][a-z]+\s+damage\s+)?per level of the spell slot expended/.exec(t.desc);
+    if (m) { const n = +m[1], d = +m[2];
+      return `<div class="tt-slots"><span class="tt-sl">Roll by slot level:</span>${Array.from({ length: maxSlot }, (_, i) => `<span class="dr-dice" data-kind="damage" data-expr="${n * (i + 1)}d${d}" data-label="${_ttE(label(t.name))} (level ${i + 1})" title="Level ${i + 1} slot: ${n * (i + 1)}d${d}"><b>${i + 1}</b> ${n * (i + 1)}d${d}</span>`).join('')}</div>`; }
+    if (/^Toughened Hide$/.test(t.name)) { const ac = parseInt(b.ac) || 0;
+      return `<div class="tt-slots"><span class="tt-sl">AC by slot level:</span>${Array.from({ length: maxSlot }, (_, i) => `<span class="tt-ac" title="Level ${i + 1} slot: +${Math.ceil((i + 1) / 2)} AC"><b>${i + 1}</b> AC ${ac + Math.ceil((i + 1) / 2)}</span>`).join('')}</div>`; }
+    return '';
+  };
+  // rules links, kept to the terms worth looking up (conditions and rules), not every "damage" or "creature"
+  const TT_KEEP = /^(Blinded|Charmed|Deafened|Exhaustion|Frightened|Grappled|Incapacitated|Invisible|Paralyzed|Petrified|Poisoned|Prone|Restrained|Stunned|Unconscious|Concentration|Difficult Terrain|Opportunity Attacks?|Emanation|Line|Total Cover|Cover|Bonus Action|Temporary Hit Points|Bloodied|Reaction)$/i;
+  const link = h => { try {
+    if (typeof linkifyGlossaryTerms !== 'function') return h;
+    return linkifyGlossaryTerms(h).replace(/<span onclick="event\.stopPropagation\(\);open(?:GlossaryTerm|ConditionInfo)Modal\([^)]*\)"[^>]*>([^<]*)<\/span>/g, (m, txt) => TT_KEEP.test(txt.trim()) ? m : txt);
+  } catch (e) { return h; } };
+  const entry = t => `<div class="crc-entry"><strong>${_ttE(t.name)}.</strong> ${link(_ttE(t.desc).replace(/\n/g, '<br>'))}${perSlot(t)}</div>`;
+  // Rend: "Bonus equals your spell attack modifier"; Hit: dice "plus your Wisdom modifier"
+  const atk = a => { const bonus = b.spellAtk != null ? b.spellAtk : strMod + prof, wm = b.wisMod != null ? b.wisMod : strMod;
+    const dice = String(a.dmg).replace(/\s+\w+$/, ''), expr = dice + (wm ? (wm > 0 ? '+' : '-') + Math.abs(wm) : '');
+    return `<div class="crc-entry"><strong>${_ttE(a.name)}.</strong> ${crAtk(bonus, `Melee Attack Roll: ${modSign(bonus)}`)}, reach ${_ttE(String(a.range || '').replace(/^.*reach\s*/i, '').replace(/\)$/, '')) || '10 ft.'} <em>Hit:</em> <span class="dr-dice" data-kind="damage" data-trail="1" data-expr="${expr}" data-label="${_ttE(label(a.name))}" title="Roll ${expr}">${_ttE(dice)}${wm ? ' ' + modSign(wm) : ''}</span> ${_ttE(a.dmgType)} damage.</div>`; };
   const multi = (b.actions || []).filter(t => /^multiattack/i.test(t.name)), acts = (b.actions || []).filter(t => !/^multiattack/i.test(t.name));
   return `<div class="panel crc tt-card${active ? ' tt-on' : ''}" data-titan="${b.key}">
     <div class="crc-body">
@@ -103087,7 +103119,7 @@ function renderTitanFormBlock(b) {
       </div>
       <div class="crc-vitals">
         <div class="crc-tile"><div class="crc-v">${_ttE(b.ac)}</div><div class="crc-k">AC</div></div>
-        <div class="crc-tile" title="Initiative (Dexterity modifier)"><div class="crc-v">${crInitRoll(scores[1])}</div><div class="crc-k">Init</div></div>
+        <div class="crc-tile" title="Initiative: the form's Dexterity modifier plus your other initiative bonuses"><div class="crc-v">${initTag}</div><div class="crc-k">Init</div></div>
         <div class="crc-tile"><div class="crc-v">${temp}</div><div class="crc-k">Temp HP</div></div>
         <div class="crc-tile"><div class="crc-v">${typeof cmSpeedHTML === 'function' ? cmSpeedHTML(String(b.speed).split(',')[0], _ttE) : _ttE(String(b.speed).split(',')[0])}</div><div class="crc-k">Speed</div></div>
       </div>
@@ -103158,7 +103190,11 @@ function titanLeave() { currentChar._titanForm = null; autoSave(); renderTitanTa
 .tt-go[disabled]{opacity:.5;cursor:not-allowed}
 .tt-empty{font-family:var(--font-ui);font-size:12px;color:var(--text3);padding:20px;text-align:center}
 .tt-pointer{font-family:var(--font-ui);font-size:11px;color:var(--text2);padding:8px 12px;margin-bottom:10px;border:1px dashed var(--accent);border-radius:var(--radius)}
-.tt-pointer a{color:var(--accent)}`;
+.tt-pointer a{color:var(--accent)}
+.tt-slots{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin:4px 0 2px;font-family:var(--font-ui);font-size:10px}
+.tt-slots .tt-sl{color:var(--text3);margin-right:2px}
+.tt-slots .dr-dice,.tt-slots .tt-ac{padding:1px 6px;border:1px solid var(--border);border-radius:10px;background:var(--bg3);color:var(--text2)}
+.tt-slots b{color:var(--text3);font-weight:600;margin-right:2px}`;
   document.head.appendChild(st);
   setTimeout(() => { try { updateTitanTabVisibility(); } catch (e) {} }, 0);
 }
@@ -108674,6 +108710,33 @@ function shipSimplify(root) {
 .shx-dim{opacity:.5;transition:opacity .15s}
 .shx-dim:hover,.shx-dim:focus-within{opacity:1}
 `; document.head.appendChild(css); }
+</script>
+<script>// ── Repair: saving throw proficiencies left behind by a changed feat ──────
+// Changing a feat slot used to keep the old feat's choices, so e.g. Resilient (Constitution) changed to Speedy
+// kept Constitution save proficiency, recorded against Speedy. On load, a save proficiency stored on a feat that
+// doesn't grant one is dropped, unless your first class, another feat or something else you recorded grants it.
+function repairStaleFeatSaves() {
+  if (!currentChar || !currentChar.featSlots) return [];
+  const fixed = [];
+  const slots = Object.entries(currentChar.featSlots);
+  const grants = ab => {
+    const first = (currentChar.classes || [])[0]; const cd = first && getClassData(first.class);
+    if (cd && (cd.saves || []).includes(ab)) return true;
+    return slots.some(([, d]) => d && d.choice === 'feat' && d.featDetail && d.featDetail.saveProf === ab && getFeatExtra(d.feat)?.type === 'save_prof');
+  };
+  slots.forEach(([id, d]) => {
+    const sp = d && d.featDetail && d.featDetail.saveProf;
+    if (!sp || getFeatExtra(d.feat)?.type === 'save_prof') return;
+    delete d.featDetail.saveProf;
+    if (currentChar.save_profs && currentChar.save_profs[sp] && !grants(sp) && !(currentChar._manualSaveProfs || {})[sp]) { delete currentChar.save_profs[sp]; fixed.push(`${sp.toUpperCase()} save (left over on ${d.feat})`); }
+  });
+  return fixed;
+}
+{ const _e = enterApp; enterApp = function () {
+    try { const f = repairStaleFeatSaves(); if (f.length) { setTimeout(() => { try { recalcAll(); autoSave(); toast('Fixed: removed ' + f.join(', ') + '. That feat doesn\u2019t grant it.', 'ok'); } catch (e) {} }, 800); } } catch (e) { console.warn('[feat save repair]', e); }
+    return _e.apply(this, arguments); };
+  window.enterApp = enterApp; }
+window.repairStaleFeatSaves = repairStaleFeatSaves;
 </script>
 </body>
 </html>
