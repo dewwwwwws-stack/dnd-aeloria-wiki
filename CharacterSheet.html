@@ -92610,8 +92610,9 @@ function _sgThumbPrefs() {
 // Speed: a full glyph is a big SVG with blur filters - painting dozens of them on every list redraw lags.
 // Each thumbnail is drawn once into a small bitmap (2x for sharp screens) and the bitmap is reused, also
 // across visits (browser storage, best effort). Until its bitmap is ready a row shows an empty space.
-const _SG_PX = 52, _SG_STORE = 'sgThumbs.v3';   // v2: thumbnails drawn before the school icons and finishes are dropped
+const _SG_PX = 52, _SG_STORE = 'sgThumbs.v4';   // v4: earlier thumbnails were squashed (glyph SVGs had no size, so Chrome drew them at 300x150)
 let _sgStore = null;
+try { ['sgThumbs.v2', 'sgThumbs.v3'].forEach(k => localStorage.removeItem(k)); } catch (e) {}
 function _sgStoreGet() {
   if (_sgStore) return _sgStore;
   try { _sgStore = JSON.parse(localStorage.getItem(_SG_STORE) || '{}') || {}; } catch (e) { _sgStore = {}; }
@@ -92633,6 +92634,9 @@ function _sgRaster(ck, svg) {
   if (_sgPending.has(ck)) return;
   _sgPending.set(ck, true);
   const im = new Image();
+  // the glyph SVGs carry only a square viewBox: without a width and height a browser sizes the image at 300x150
+  // and drawing that onto the square canvas squashes the glyph to half its width
+  if (!/<svg[^>]*\swidth=/.test(svg)) svg = svg.replace(/<svg\b/, `<svg width="${_SG_PX * 4}" height="${_SG_PX * 4}"`);
   const svgUrl = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
   const put = (url, keep) => {
     _sgThumbCache.set(ck, url); if (keep) { _sgStoreGet()[ck] = url; _sgStoreSave(); }
@@ -108101,13 +108105,20 @@ function aeTraitBudget() {
 // ── backgrounds (ch. 9) ────────────────────────────────────────────────
 const AE_BG_SCORES = { 'Ayrissian Magnate': ['Intelligence', 'Wisdom', 'Charisma'], 'Aetherial Mystic': ['Constitution', 'Intelligence', 'Wisdom'], 'Expanse Immigrant': ['Strength', 'Constitution', 'Wisdom'],
   'Karelagne Naval Magewright': ['Dexterity', 'Constitution', 'Intelligence'], 'Mage Craft Dissident': ['Constitution', 'Intelligence', 'Wisdom'], 'Starlight Sea Raider': ['Strength', 'Dexterity', 'Intelligence'] };
+// the book's tool names, matched to the sheet's catalog ("Jeweler’s kit" is Jeweler's Tools); open choices stay as written
+function _aeBgTools(t) {
+  return String(t || '').replace(/[‘’]/g, "'").split(/,\s*(?![^()]*\))/).map(x => x.trim()).filter(Boolean).map(x => {
+    if (/^jeweler'?s kit$/i.test(x)) return "Jeweler's Tools";
+    if (/^(thieves'|tinker's) tools$/i.test(x)) return x.replace(/\b\w/g, c => c.toUpperCase()).replace(/'S\b/, "'s");
+    return x; });
+}
 const AE_BG_ROWS = AE_BGS.map(b => {
   const sk = b.skills.split(/,\s*/).map(x => x.trim()).filter(Boolean);
   const items = b.equip.replace(/,? and a (?:belt )?pouch containing \d+ gp\.?/i, '').split(/,\s*(?:and\s+)?|\s+and\s+/).map(x => x.trim().replace(/^an? /i, '')).filter(Boolean).map(x => ({ name: x[0].toUpperCase() + x.slice(1), qty: 1 }));
   const gp = _shN((b.equip.match(/(\d+) gp/) || [])[1]);
   const sc = AE_BG_SCORES[b.name] || ['Strength', 'Dexterity', 'Constitution'];
   return { key: 'ae_bg_' + b.name.toLowerCase().replace(/[^a-z]+/g, '_'), name: b.name, source: 'AE', page: '', abilityScores: sc, scoresTxt: `+2 and +1 -or- +1 to each from ${sc[0]}, ${sc[1]}, and ${sc[2]} (this sheet's pick: the book's backgrounds don't name any)`,
-    skills: sk, skillKeys: sk.map(x => x.toLowerCase().replace(/ /g, '_')), tools: b.tools ? [b.tools] : [], languages: [], langExtra: /choice/i.test(b.langs) ? 1 : 0, originFeat: b.trait + ' (Trait)',
+    skills: sk, skillKeys: sk.map(x => x.toLowerCase().replace(/ /g, '_')), tools: _aeBgTools(b.tools), languages: [], langExtra: /choice/i.test(b.langs) ? 1 : 0, originFeat: b.trait + ' (Trait)',
     equipmentA: items, goldA: gp, goldB: 50, trait: `${b.featName}. ${b.featText} | Officer progression: +1 rank in ${b.officer.replace(/^.*?choice of |^.*?chosen from /i, '').replace(/\.$/, '')} (Seafarer Advancement).`, _b: 'AE', _k: 'background|' + b.name.toLowerCase() + '|ae', _ae: true, aeOfficer: b.officer };
 });
 // a character with one of these backgrounds gets the free officer rank in the Ship roster
