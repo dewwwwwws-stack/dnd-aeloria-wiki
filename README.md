@@ -24,7 +24,9 @@ In the character sheet, **World Map → 3D** shows Dorenia in 3D behind the same
 the same 4000 × 4000 coordinates as `DoreniaMap.jpg`, so the scale (1 hex = 3 miles) and every measured distance stay the same.
 The flat map is unchanged and is still what opens first. **Underground**, in the 3D view, shows the Underdark beneath the same map.
 
-- **Editing:** DMs get a **Terrain** button beside **3D**. It opens `map3d/editor.html`. Drafts are kept in that browser; **Publish** saves
+- **Borders and wars:** in the World Map, **Edit → Take land** annexes, occupies or contests land for a nation (lasso, brush or points). The **Nations** panel
+  lists the nations, starts and ends wars (the front line draws itself where the two sides meet) and saves borders to compare or restore.
+- **Editing the land:** DMs get a **Terrain** button under **Edit**. It opens `map3d/editor.html`. Drafts are kept in that browser; **Publish** saves
   them to `map3d/edits.json` on `main`, and players see them once GitHub Pages has updated (usually a minute or two).
 - **Everything in `map3d/` is public**, like the rest of this repository. Keep secrets out of what you publish.
 - **When the sheet is rebuilt elsewhere:** if a new `CharacterSheet.html` has no 3D button, run

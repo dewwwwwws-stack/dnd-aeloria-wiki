@@ -1,4 +1,4 @@
-# Puts the 3D view into a CharacterSheet.html that doesn't have it yet:
+# Puts the 3D view, the land and war tools and the newer viewer into a CharacterSheet.html that doesn't have them yet:
 #   python3 tools/map3d/add-3d-to-sheet.py CharacterSheet.html CharacterSheet.html
 # It changes the World Map app (MAP_APP_HTML) and adds the DM's publish step. It stops, changing nothing, if the
 # sheet already has the 3D view or if a piece of code it looks for has changed.
@@ -47,7 +47,7 @@ r("#zoom { position: absolute;","""/* the 3D view */
 #vp.d3 #g-regions path[fill^="url("], #vp.d3 #vp-msg { display: none; }
 .beh { opacity: .3; }
 .lbl.beh { opacity: .12; }
-#vp.d3.names .mk.beh > b, #vp.d3.far.names .mk:not([data-cat^=capital]) > b { display: none; }
+#vp.d3.names .mk.beh > b { display: none; }
 #v3c { position: absolute; left: 10px; top: 118px; z-index: 20; display: grid; gap: 4px; justify-items: start; pointer-events: none; }
 #v3c button { pointer-events: auto; }
 #v3c[hidden] { display: none; }
@@ -76,11 +76,187 @@ r("e.dataset.k = 'marker'; e.dataset.id = m.id;\n","e.dataset.k = 'marker'; e.da
 r("function goTo(k, id) {\n","function goTo(k, id) {\n  V3.surface();\n")
 # ---- buttons
 r("  panel: '<svg","  cube: '<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linejoin=\"round\"><path d=\"M12 2l9 5v10l-9 5-9-5V7z\"/><path d=\"M3 7l9 5 9-5M12 12v10\"/></svg>',\n  hills: '<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linejoin=\"round\"><path d=\"M2 20l7-13 4 7 3-5 6 11z\"/></svg>',\n  panel: '<svg")
-r("  if (ST.canPin && !DM) a += tbtn('pin'","  if (V3.can()) a += tbtn('v3', 'cube', V3.busy ? 'Loading…' : '3D', V3.on, V3.on ? 'Back to the flat map' : 'See the land in 3D: same pins, routes and distances');\n  if (V3.can() && ST.publish3d) a += tbtn('terrain', 'hills', 'Terrain', false, 'Shape the 3D land: hills, forests, towns, roads');\n  if (ST.canPin && !DM) a += tbtn('pin'")
 r(" M.url, ok => {"," M.url, ok => { if (!ok && V3.on) return;")
 r("  closePop(); drawAll(); renderSide(); renderTools();\n}\n// the sheet gives new data","  closePop(); drawAll(); renderSide(); renderTools(); V3.map();\n}\n// the sheet gives new data")
-r("\nVP.init();\n","\n"+open(os.path.join(HERE,'sheet-3d-view.js'),encoding='utf-8').read()+"\nVP.init();\n")
-r("  if (a === 't-political') {","  if (a === 't-v3') { V3.toggle(); return; }\n  if (a === 't-terrain') { V3.editor(); return; }\n  if (a === 't-political') {")
+
+# ═══════════ the viewer: toolbar, nations, wars, borders, pins, scale bar, phone cards
+rd=lambda f:open(os.path.join(HERE,f),encoding='utf-8').read()
+r("const DRAWS = ['route', 'region', 'border'];","const DRAWS = ['route', 'region', 'border'];\nlet dmOpen = lsGet('aelmap_edit'); if (dmOpen == null) dmOpen = innerWidth > 760;")
+r("function setPen() {\n","function setPen() {\n  if (mode === 'take') { WAR.pen(); return; }\n")
+r("  if (d.kind === 'route') { setMode('view'); editRoute(null, d.pts); return; }","  if (d.kind === 'take') { if (d.pts.length >= 3) WAR.finish(d.pts); drawDraft(); renderHud(); return; }\n  if (d.kind === 'route') { setMode('view'); editRoute(null, d.pts); return; }")
+r("  if (DRAWS.includes(mode)) {\n","  if (mode === 'take' && WAR.T.pen !== 'points') return;\n  if (DRAWS.includes(mode) || mode === 'take') {\n")
+r("draft.pts.push(snapPt(ll, mode)); drawDraft();","draft.pts.push(snapPt(ll, mode === 'take' ? 'region' : mode)); drawDraft();")
+r("draft.pts.length >= (draft.kind === 'region' ? 3 : 2)","draft.pts.length >= (['region', 'take'].includes(draft.kind) ? 3 : 2)")
+r("  const n = draft ? draft.pts.length : 0;\n  const fh","  if (mode === 'take') { hud.innerHTML = WAR.hud(btn); hud.classList.add('wide'); hud.hidden = false; return; }\n  hud.classList.remove('wide');\n  const n = draft ? draft.pts.length : 0;\n  const fh")
+r("if (draft.kind === 'region' && draft.pts.length >= 3) h +=","if (['region', 'take'].includes(draft.kind) && draft.pts.length >= 3) h +=")
+r("  gDraw().innerHTML = h;\n","  gDraw().innerHTML = h + WAR.draftSVG(); restroke(gDraw());\n")
+r("  gRt().innerHTML = html;\n","  gRt().innerHTML = html; restroke(gRt());\n")
+i=h.index("function drawRegions() {");j=h.index("function drawRoutes() {")
+h=h[:i]+r"""const regionsOn = () => lv('regions', false) || ['region', 'border', 'take'].includes(mode) || (mode === 'path' && pathEdit && pathEdit.kind === 'region');
+function drawRegions() {
+  let defs = '', html = '';
+  if (regionsOn()) (M.regions || []).forEach(r => {
+    if (!r.points || r.points.length < 3) return;
+    const c = r.color || '#7c3aed', d = rings(r).filter(g => g.length >= 3).map(g => ptsPath(g, true)).join(' '), line = WAR.outline(r), hid = hidOf(r, null), id = esc(r.id), dark = WAR.readable(c) !== c;
+    let flagFill = '';
+    if (r.flag && lv('flags', true)) {
+      const ap = allPts(r), xs = ap.map(p => p.lng), ys = ap.map(p => VP.H - p.lat);
+      const x0 = Math.min(...xs), y0 = Math.min(...ys), w = Math.max(...xs) - x0, h = Math.max(...ys) - y0;
+      defs += `<pattern id="pf_${id}" patternUnits="userSpaceOnUse" x="${r1(x0)}" y="${r1(y0)}" width="${r1(w)}" height="${r1(h)}"><image href="${esc(r.flag)}" x="${r1(x0)}" y="${r1(y0)}" width="${r1(w)}" height="${r1(h)}" preserveAspectRatio="xMidYMid slice"/></pattern>`;
+      flagFill = `<path d="${d}" fill="url(#pf_${id})" opacity="0.45" style="pointer-events:none"/>`;
+    }
+    defs += `<clipPath id="cp_${id}"><path d="${d}"/></clipPath>`;
+    // the colour gathers along the inside of the border, so two neighbours never blur into one line
+    html += `<g data-k="region" data-id="${id}" opacity="${hid ? .5 : 1}"><path class="rg-fill" d="${d}" fill="${esc(c)}" fill-opacity=".26"/>${flagFill}<path class="rg-band" d="${line}" clip-path="url(#cp_${id})" fill="none" stroke="${esc(c)}" stroke-opacity=".34" stroke-width="60" data-mw="60"/><path class="rg-band" d="${line}" clip-path="url(#cp_${id})" fill="none" stroke="${esc(c)}" stroke-opacity=".4" stroke-width="24" data-mw="24"/><path d="${line}" fill="none" stroke="${dark ? '#fff' : '#0c0a14'}" stroke-opacity="${dark ? .5 : .6}" stroke-width="6" stroke-linejoin="round"/><path d="${line}" fill="none" stroke="${esc(c)}" stroke-width="3" stroke-linejoin="round" ${hid ? 'stroke-dasharray="6 4"' : ''}/><path class="hit" d="${line}" fill="none" stroke="transparent" stroke-width="12"/></g>`;
+  });
+  const w = WAR.svg();
+  $('vp-defs').innerHTML = defs + w.defs;
+  gReg().innerHTML = html + w.h; restroke(gReg());
+}
+// Lines: thinner far away, thicker close by, but never so thin that a border or a road is lost. data-mw: a width in map pixels
+function strokeTo(e, z, px) {
+  if (e.__w == null) { e.__w = +e.getAttribute('stroke-width') || 0; e.__a = e.getAttribute('stroke-dasharray') || ''; }
+  const q = e.dataset.mw ? (px == null ? 1 : px) : e.classList.contains('hit') ? Math.max(px == null ? 1 / VP.scale : 1, z) : z; if (e.__z === q || !e.__w) return; e.__z = q;
+  e.setAttribute('stroke-width', (e.__w * q).toFixed(2)); if (e.__a) e.setAttribute('stroke-dasharray', e.__a.split(/[\s,]+/).map(n => (n * q).toFixed(2)).join(' '));
+}
+let strokeZ = 0;
+const lineZ = () => { const s = VP.scale || 1; return Math.max(.42, Math.min(1.7, s)) / s; };
+function restroke(g) { if (V3.on) return; const z = lineZ(); (g || VP.svg).querySelectorAll('path').forEach(e => { if (!e.closest('defs')) strokeTo(e, z); }); if (!g) strokeZ = z; }
+"""+h[j:]
+# far away: small pins, only the names that fit
+r("VP.on('view', () => { hideTip(); });","""VP.on('view', () => { hideTip(); VP.vp.classList.toggle('far', zoomRatio() < 1.9); if (!V3.on && Math.abs(lineZ() / strokeZ - 1) > .04) restroke(); scaleBar(); tidySoon(); });
+let tidyT = 0; const tidySoon = () => { clearTimeout(tidyT); tidyT = setTimeout(tidyNames, 90); };
+function tidyNames() {   // names that would sit on top of each other give way to the more important place
+  if (!M || !$('vp').classList.contains('names')) return; const far = $('vp').classList.contains('far'), v = VP.vp.getBoundingClientRect(), used = [];
+  const rank = e => e.classList.contains('sel') ? 9 : /^capital/.test(e.dataset.cat || '') ? 6 : e.dataset.cat === 'city' ? 4 : e.dataset.cat === 'fortress' ? 3 : e.dataset.k === 'pin' ? 5 : 2;
+  document.querySelectorAll('#vp-layer .tok').forEach(e => { const q = e.getBoundingClientRect(); used.push([q.left - 45, q.left + 45, q.top - 17, q.top + 34]); });
+  document.querySelectorAll('#vp-layer .rname > span').forEach(e => { const q = e.getBoundingClientRect(); if (q.width) used.push([q.left, q.right, q.top + 2, q.bottom - 2]); });
+  [...document.querySelectorAll('#vp-layer .mk')].map(e => [rank(e), e]).sort((a, b) => b[0] - a[0]).forEach(([k, e]) => {
+    const q = e.getBoundingClientRect(), b = e.querySelector('b'), w = (b ? b.textContent.length : 0) * 3.15 + 4, x = q.left, y = q.top; let ok = (!far || k > 5) && x > v.left - 60 && x < v.right + 60;
+    const box = [x - w, x + w, y + 11, y + 26]; if (ok && used.some(u => u[0] < box[1] && u[1] > box[0] && u[2] < box[3] && u[3] > box[2])) ok = false;
+    if (ok) used.push(box); e.classList.toggle('nb', !ok);
+  });
+}
+function scaleBar() {
+  const el = $('sbar'); if (!el) return; const c = M && M.calibration && M.calibration.pixPerHex; if (!c) { el.hidden = true; return; }
+  const per = 3 / (c * VP.scale), n = [1, 2, 5, 10, 20, 30, 50, 100, 200, 300, 500, 1000, 2000].find(x => x / per >= 60) || 2000; el.hidden = false; el.style.width = Math.round(n / per) + 'px'; el.textContent = n + ' mi';
+}""")
+r("  if (popAt) { $('vp-layer').appendChild(popAt.el);","  scaleBar(); tidySoon();\n  if (popAt) { $('vp-layer').appendChild(popAt.el);")
+r("      <div id=\"hud\" class=\"vp-nopan\" hidden></div>","      <div id=\"sbar\" hidden></div>\n      <div id=\"hud\" class=\"vp-nopan\" hidden></div>")
+r("e.dataset.cat = m.cat;\n","e.dataset.cat = m.cat; e.style.setProperty('--mc', c.color || '#a875e8'); if (WAR.readable(c.color) !== c.color) e.classList.add('dk');\n")
+# names of nations sit in the middle of their land
+r("const c = r.labelAt || centroid(r.points);\n    const e = labelEl","const c = r.labelAt || heart(r);\n    const e = labelEl")
+r("lv('regions', false) && lv('rnames', false)","lv('regions', false) && lv('rnames', V3.on)")
+r("function drawLabels() {","""// the roomiest spot inside a region's largest piece
+function heart(r) {
+  const g = r.points, xs = g.map(p => p.lng), ys = g.map(p => p.lat), x0 = Math.min(...xs), y0 = Math.min(...ys), w = Math.max(...xs) - x0, h = Math.max(...ys) - y0, E = GEO.edges(g.map(p => [p.lng, p.lat])); let b = null;
+  for (let i = 1; i < 16; i++) for (let j = 1; j < 16; j++) { const x = x0 + w * i / 16, y = y0 + h * j / 16; if (!GEO.inside(E, x, y)) continue; let d = 1e9; for (const [p, q] of E) { const dx = q[0] - p[0], dy = q[1] - p[1], t = Math.max(0, Math.min(1, ((x - p[0]) * dx + (y - p[1]) * dy) / (dx * dx + dy * dy || 1))); d = Math.min(d, Math.hypot((x - p[0] - t * dx) * .6, y - p[1] - t * dy)); } if (!b || d > b.d) b = { d, lng: x, lat: y }; }
+  return b || centroid(g);
+}
+function drawLabels() {""")
+for a in("popRegion(r, centroid(r.points))",): r(a,"popRegion(r, heart(r))")
+# side panel
+r("<button class=\"stab\" data-tab=\"places\" role=\"tab\">Places</button>","<button class=\"stab\" data-tab=\"places\" role=\"tab\">Places</button><button class=\"stab\" data-tab=\"nations\" role=\"tab\">Nations</button>")
+r("sideTab === 'layers' ? layersHTML() : placesHTML();\n  body.scrollTop = st;","sideTab === 'layers' ? layersHTML() : sideTab === 'nations' ? WAR.panel() : placesHTML();\n  body.scrollTop = st;")
+r("  if (lv('regions', false)) h += row('rnames', 'Region names', false);","  if (lv('regions', false)) h += row('rnames', 'Region names', V3.on) + row('flags', 'Flags across the land', true);\n  if ((M.regions || []).some(r => r.occ || r.con || (r.war || []).length)) h += row('fronts', 'Wars: fronts and occupied land', true);")
+r("  h += wikiLink(r.wikiLink, r.name);\n  if (r.flag) h += `<img class=\"pflag\"","  h += WAR.info(r);\n  h += wikiLink(r.wikiLink, r.name);\n  if (r.flag) h += `<img class=\"pflag\"")
+r("""<div class="pa"><button class="btn sm" data-act="edit-region\"""","""<div class="pa"><button class="btn sm pri" data-act="take-for" data-id="${esc(r.id)}">Take land</button><button class="btn sm" data-act="edit-region\"""")
+r("  const a = t.dataset.act, id = t.dataset.id;\n","""  const a = t.dataset.act, id = t.dataset.id;
+  if (WAR.act(a, id, t)) return;
+  if (a === 'view-flat') { if (V3.on) V3.toggle(); return; }
+  if (a === 't-edit') { dmOpen = !dmOpen; lsSet('aelmap_edit', dmOpen); if (!dmOpen && !['view', 'measure', 'pin'].includes(mode)) setMode('view'); renderTools(); return; }
+""")
+r("  M = WORLD.maps[MID] || M; loadPins();\n  closePop();","  M = WORLD.maps[MID] || M; loadPins();\n  if (pathEdit && !pathObj()) { pathEdit = null; mode = 'view'; }\n  closePop();")
+r("  MID = id; M = WORLD.maps[id];\n","  MID = id; M = WORLD.maps[id]; WAR.clear();\n")
+# the toolbar
+r("""    <div class="tools right" id="tools-side"></div>
+  </div>""","""    <div class="tools right" id="tools-side"></div>
+  </div>
+  <div id="tb2" class="tools"></div>""")
+i=h.index("function renderTools() {");j=h.index("function renderSide() {")
+h=h[:i]+r"""function renderTools() {
+  const pressed = (act, t, on, title) => `<button data-act="${act}" aria-pressed="${!!on}" title="${esc(title)}">${t}</button>`;
+  let a = V3.can() ? `<span class="seg vw">${pressed('view-flat', 'Flat', !V3.on && !V3.busy, 'The drawn map')}${pressed('t-v3', V3.busy ? 'Loading…' : '3D', V3.on || V3.busy, 'See the land in 3D: same pins, routes and distances')}</span>` : '';
+  a += tbtn('political', 'flag', 'Political', lv('regions', false), 'Show the nations, their borders and flags') + tbtn('measure', 'measure', 'Measure', mode === 'measure', 'Measure a journey and how long it takes');
+  if (ST.canPin || DM) a += tbtn('pin', 'pin', 'Pin', mode === 'pin', DM ? 'Drop a pin for the players (treasure, enemy, quest…)' : 'Drop your own pin with a note');
+  $('tools-main').innerHTML = a;
+  $('tools-side').innerHTML = (DM ? `<button class="tb" id="t-undo" data-act="t-undo" title="Undo (Ctrl+Z)" ${undoStack.length ? '' : 'disabled'}>${ICON.undo}<span class="tl">Undo</span></button>` + tbtn('edit', 'border', 'Edit', dmOpen, 'Show or hide the editing tools') : '') + tbtn('panel', 'panel', 'Panel', sideOpen, 'Layers, places and nations');
+  const G = (t, b, c) => `<span class="tg ${c || ''}"><em>${t}</em>${b}</span>`;
+  $('tb2').hidden = !(DM && dmOpen);
+  $('tb2').innerHTML = !DM ? '' : G('Places', tbtn('marker', 'pin', 'Place', mode === 'marker', 'Add a place') + tbtn('label', 'label', 'Label', mode === 'label', 'Write a label on the map')) +
+    G('Travel', tbtn('route', 'route', 'Route', mode === 'route', 'Draw a route') + tbtn('party', 'party', 'Party', mode === 'party', "Place a campaign's party")) +
+    G('Borders', tbtn('take', 'flag', 'Take land', mode === 'take', 'Annex, occupy or contest land: draw around it or paint over it') + tbtn('border', 'border', 'Move border', mode === 'border', 'Draw a new line: every nation it touches changes') + tbtn('region', 'region', 'New region', mode === 'region', 'Draw a region')) +
+    G('Map', (V3.can() && ST.publish3d ? tbtn('terrain', 'hills', 'Terrain', false, 'Shape the 3D land: hills, forests, towns, roads') : '') + tbtn('scale', 'scale', 'Scale', mode === 'scale', 'Set the map\'s scale') + tbtn('gear', 'gear', 'Maps', false, 'Maps and wiki settings'), 'tg-map');
+  $('side').classList.toggle('closed', !sideOpen);
+}
+"""+h[j:]
+r("#zoom { position: absolute;",""".seg { display: inline-flex; border: 1px solid var(--border2, var(--border)); border-radius: var(--radius, 6px); overflow: hidden; background: var(--bg3); }
+.seg button { border: 0; border-right: 1px solid var(--border); background: none; color: var(--text2); padding: 5px 10px; font-family: var(--font-label, var(--font-ui)); font-size: 11px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.seg button:last-child { border-right: 0; }
+.seg button:hover { color: var(--accent); }
+.seg button[aria-pressed=true] { background: var(--accent); color: var(--on-accent, #fff); }
+.tb:focus-visible, .seg button:focus-visible, .btn:focus-visible, .stab:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+#tb2 { padding: 5px 10px; gap: 6px 16px; background: color-mix(in srgb, var(--bg2) 70%, var(--bg)); border-bottom: 1px solid var(--border); flex: none; z-index: 29; }
+#tb2[hidden] { display: none; }
+.tg { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.tg > em { font: 600 11px var(--font-ui); font-style: normal; color: var(--text3); margin-right: 3px; }
+#tb2 .tb { text-transform: none; letter-spacing: 0; font-size: 12px; background: none; border-color: transparent; }
+#tb2 .tb:hover, #tb2 .tb.on { border-color: var(--accent); }
+body.v3ug .tg:not(.tg-map) { display: none; }
+#hud.wide { max-width: min(760px, calc(100% - 100px)); width: max-content; justify-content: flex-start; gap: 6px 10px; padding: 7px 10px; }
+#hud .hbr { flex-basis: 100%; height: 0; }
+#hud .hh { flex-basis: 100%; color: var(--text3); font-size: 11px; }
+#hud .sel { padding: 4px 8px; max-width: 190px; }
+#hud .tk { display: inline-flex; gap: 6px; align-items: center; font-size: 12px; color: var(--text2); }
+#hud input[type=range] { width: 110px; accent-color: var(--accent); }
+#vp.mode-draw #vp-layer .mk, #vp.mode-draw #vp-layer .tok, #vp.mode-draw #vp-layer .lbl { pointer-events: none; }
+#vp-svg .frl, #vp-svg .rg-band { pointer-events: none; }
+#vp-svg .rg-occ { pointer-events: fill; cursor: pointer; }
+#vp.mode-draw #vp-svg .rg-occ { pointer-events: none; }
+#vp.d3 .rg-band { display: none; }
+#vp.ug .frl { display: none; }
+/* places: an icon on a dark disc, small when the whole map is in view */
+.mk:not(.pin) > i { left: -13px; top: -13px; width: 26px; height: 26px; padding: 4px; border-radius: 50%; background: rgba(17, 13, 26, .88); box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--mc, #fff) 75%, #000), 0 2px 5px rgba(0,0,0,.55); filter: none; }
+.mk:not(.pin) > i svg { width: 18px; height: 18px; display: block; }
+.mk.dk:not(.pin) > i { background: rgba(236, 232, 244, .94); }
+.tipa { z-index: 40; }
+#vp.far .mk:not(.pin):not(.sel) > i { transform: scale(.56); }
+#vp.far .mk[data-cat^=capital]:not(.sel) > i { transform: scale(.82); }
+#vp.far .mk:not(.pin) > i:hover { transform: scale(1.1); }
+#vp.far .mk.linked:not(.sel) > i { transform: none; }
+.mk > b { top: 15px; }
+#vp.far .mk > b { top: 11px; }
+.mk.nb:not(.sel) > b { display: none !important; }
+#sbar { position: absolute; left: 12px; bottom: 12px; z-index: 19; height: 17px; border: 2px solid #fff; border-top: 0; color: #fff; font: 600 11px/13px var(--font-ui); text-align: center; text-shadow: 0 1px 3px #000, 0 0 5px #000; filter: drop-shadow(0 1px 2px rgba(0,0,0,.8)); pointer-events: none; white-space: nowrap; }
+#sbar[hidden] { display: none; }
+/* nations and wars */
+.nbar { display: flex; gap: 6px; flex-wrap: wrap; padding: 8px 14px 2px; }
+.nat { padding-top: 7px; padding-bottom: 7px; }
+.nat .in b { display: block; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+.nat .in small { color: var(--text3); font-size: 11px; }
+.nfl { width: 30px; height: 20px; object-fit: cover; border-radius: 3px; flex: none; box-shadow: 0 0 0 1px var(--border2, var(--border)); }
+.swd { width: 15px; height: 15px; vertical-align: -3px; }
+.wr, .pwar { color: var(--red, #ff4d5e); }
+#pop .pwar { font-family: var(--font-ui); font-size: 12px; margin-top: 6px; }
+.it .le.tk2 { font-size: 11px; font-weight: 600; white-space: nowrap; }
+.it .le.tk2:hover { color: var(--accent); }
+
+#zoom { position: absolute;""")
+r("@media (max-width: 760px) {\n  #side {","""@media (max-width: 760px) {
+  #tb2 { flex-wrap: nowrap; overflow-x: auto; gap: 14px; scrollbar-width: none; }
+  #tb2 .tb .tl { display: inline; }
+  .tg { flex-wrap: nowrap; flex: none; }
+  .seg button { padding: 8px 11px; }
+  #hud.wide { left: 8px; right: 8px; width: auto; max-width: none; transform: none; top: auto; bottom: 8px; }
+  #vp:has(#hud.wide:not([hidden])) #sbar { display: none; }
+  /* a tapped place opens as a card along the bottom */
+  #vp-layer > .popa { transform: none !important; visibility: visible !important; position: absolute; top: auto; left: 0; right: 0; bottom: 0; }
+  .popa #pop { transform: none !important; position: static; width: 100%; max-width: none; max-height: 48vh; overflow-y: auto; border-radius: 14px 14px 0 0; border-width: 1px 0 0; }
+  #pop .px { top: 8px; right: 10px; font-size: 20px; padding: 8px; }
+  #side {""")
+
+r("\nVP.init();\n","\n"+rd('sheet-land.js')+rd('sheet-wars.js')+rd('sheet-3d-view.js')+"\nVP.init();\n")
+r("  if (a === 't-political') {","  if (a === 't-v3') { if (!V3.on) V3.toggle(); return; }\n  if (a === 't-terrain') { V3.editor(); return; }\n  if (a === 't-political') {")
 t=t[:i]+enc(h)+t[i+len(lit):]
 # ---- the DM's publish step, saved the way map-data.json already is
 a="    save: w => { _mapMaster = w; mapScheduleSave(); },\n";assert t.count(a)==1

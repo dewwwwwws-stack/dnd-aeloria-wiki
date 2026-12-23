@@ -29,7 +29,7 @@ const V3 = (() => {
   function apply() {
     if (!on) return; pr.r = vr(); if (!pr.r.width) return;
     E.sync(); VP._.anchors.forEach(a => { if (!a.el.isConnected) VP._.anchors.delete(a); else place(a); });
-    VP._.fire('view', {}); needle(); VP.vp.classList.toggle('far', api.scale < VP.fitS * 1.9);
+    VP._.fire('view', {}); needle();
     if (!raf) raf = requestAnimationFrame(() => { raf = 0; lines(); });
   }
 
@@ -69,11 +69,7 @@ const V3 = (() => {
     return o || 'M-99 -99';
   }
   // lines get thicker as you come closer, as they do on the flat map (with a floor, since there is no painted road underneath)
-  function widths(e, z) {
-    if (e.__w == null) { e.__w = +e.getAttribute('stroke-width') || 0; e.__a = e.getAttribute('stroke-dasharray') || ''; }
-    const q = e.classList.contains('hit') ? Math.max(1, z) : z; if (e.__z === q || !e.__w) return; e.__z = q;
-    e.setAttribute('stroke-width', (e.__w * q).toFixed(2)); if (e.__a) e.setAttribute('stroke-dasharray', e.__a.split(/[\s,]+/).map(n => (n * q).toFixed(2)).join(' '));
-  }
+  const widths = strokeTo;
   function flatAgain() {   // back to the flat map's own numbers
     VP.svg.querySelectorAll('g path, g circle').forEach(e => { if (e.__d != null) e.setAttribute('d', e.__d); if (e.__w) { e.setAttribute('stroke-width', e.__w); if (e.__a) e.setAttribute('stroke-dasharray', e.__a); } if (e.__c0) for (const a in e.__c0) e.__c0[a] == null || e.setAttribute(a, e.__c0[a]); e.__d = e.__w = e.__a = e.__z = e.__c = e.__c0 = null; });
   }
@@ -86,7 +82,7 @@ const V3 = (() => {
       }
       if (e.__d == null) e.__d = e.getAttribute('d');
       const f = e.getAttribute('fill'), solid = f && f !== 'none', key = (solid ? 's' : 'l') + e.__d;
-      let v = done.get(key); if (v == null) done.set(key, v = shape(e.__d, solid)); e.setAttribute('d', v); widths(e, z);
+      let v = done.get(key); if (v == null) done.set(key, v = shape(e.__d, solid)); e.setAttribute('d', v); widths(e, z, api.scale);
     });
   }
   const watch = new MutationObserver(m => { if (!on) return; lines(); if (m.some(x => x.target.id === 'g-regions')) drape(); });
@@ -98,18 +94,25 @@ const V3 = (() => {
   function drape() { clearTimeout(drapeT); drapeT = setTimeout(drapeNow, 60); }
   function drapeNow() {
     if (!on) return;
-    const show = !!gReg().childElementCount && !E.isUnder, R = show ? (M.regions || []).filter(r => r.points && r.points.length > 2) : [], key = JSON.stringify(R.map(r => [r.points, r.extra, r.color, r.flag, r.flag && !!flag(r.flag).ok, hidOf(r, null)]));
+    const show = regionsOn() && !E.isUnder, all = (M.regions || []).filter(r => r.points && r.points.length > 2), R = show ? all : [], O = E.isUnder || !(lv('fronts', true) || mode === 'take') ? [] : all.filter(r => r.occ || r.con), fl = lv('flags', true), key = JSON.stringify([fl, R.map(r => [r.points, r.extra, r.color, r.flag, r.flag && !!flag(r.flag).ok, hidOf(r, null)]), O.map(r => [r.occ, r.con, r.color])]);
     if (key === drapeKey) return; drapeKey = key;
-    if (!R.length) { E.drape(null); return; }
+    if (!R.length && !O.length) { E.drape(null); return; }
     const n = 2048, c = document.createElement('canvas'), g = c.getContext('2d'), q = n / VP.W; c.width = c.height = n;
     R.forEach(r => {
       const P = new Path2D(); let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
       rings(r).filter(o => o.length > 2).forEach(o => { o.forEach((p, i) => { const x = p.lng * q, y = (VP.H - p.lat) * q; i ? P.lineTo(x, y) : P.moveTo(x, y); x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }); P.closePath(); });
-      g.save(); const o = hidOf(r, null) ? 0.5 : 1, im = r.flag && flag(r.flag);
+      g.save(); const o = hidOf(r, null) ? 0.5 : 1, im = fl && r.flag && flag(r.flag);
       g.globalAlpha = o * (im && im.ok ? 0.3 : 0.42); g.fillStyle = r.color || '#7c3aed'; g.fill(P);
-      if (im && im.ok) { g.clip(P); g.globalAlpha = o * 0.55; const w = x1 - x0, h = y1 - y0, s = Math.max(w / im.naturalWidth, h / im.naturalHeight), iw = im.naturalWidth * s, ih = im.naturalHeight * s; g.drawImage(im, x0 + (w - iw) / 2, y0 + (h - ih) / 2, iw, ih); }
+      if (im && im.ok) { g.clip(P); g.globalAlpha = o * 0.36; const w = x1 - x0, h = y1 - y0, s = Math.max(w / im.naturalWidth, h / im.naturalHeight), iw = im.naturalWidth * s, ih = im.naturalHeight * s; g.drawImage(im, x0 + (w - iw) / 2, y0 + (h - ih) / 2, iw, ih); }
+      g.restore(); g.save(); g.clip(P); g.setTransform(q, 0, 0, q, 0, 0); g.strokeStyle = r.color || '#7c3aed'; g.lineJoin = 'round'; g.globalAlpha = o * .34; g.lineWidth = 60; const L = new Path2D(WAR.outline(r)); g.stroke(L); g.globalAlpha = o * .4; g.lineWidth = 24; g.stroke(L);
       g.restore();
     });
+    // occupied land is striped in the occupier's colour, contested land cross-hatched
+    O.forEach(r => [['occ', 20, 9, .8], ['con', 26, 4, .85]].forEach(([k, step, w, al]) => {
+      if (!r[k]) return; const P = new Path2D(r[k].map(o => ptsPath(o, true)).join(' ')); let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; r[k].flat().forEach(p => { x0 = Math.min(x0, p.lng); x1 = Math.max(x1, p.lng); y0 = Math.min(y0, VP.H - p.lat); y1 = Math.max(y1, VP.H - p.lat); });
+      g.save(); g.setTransform(q, 0, 0, q, 0, 0); g.clip(P); g.fillStyle = g.strokeStyle = r.color || '#7c3aed'; g.globalAlpha = .16; g.fillRect(x0, y0, x1 - x0, y1 - y0); g.globalAlpha = al; g.lineWidth = w; g.beginPath(); const h = y1 - y0, t = step * 1.414;
+      for (let x = Math.floor((x0 - h) / t) * t; x < x1; x += t) { g.moveTo(x, y1); g.lineTo(x + h, y0); if (k === 'con') { g.moveTo(x, y0); g.lineTo(x + h, y1); } } g.stroke(); g.restore();
+    }));
     E.drape(c);
   }
 
