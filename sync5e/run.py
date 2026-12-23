@@ -224,6 +224,10 @@ else:
     try:
         bo = os.path.join(OUT, '_bestiary'); j2a = os.path.join(W, 'sources.json2abv.json')
         r = json.loads(run(['node', '--max-old-space-size=6000', os.path.join(FT, 'bestiary_pack.cjs'), A.site, A.brew, BF, j2a, bo, A.ua], env=BREW_ENV).strip().splitlines()[-1])   # every homebrew book with creatures
+        try:   # books 5e.tools does not have (sync5e/extra)
+            sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import add_extra
+            add_extra.add_bestiary(bo, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'extra', 'bestiary'))
+        except Exception as e: warns.append('Extra bestiary books not added this run: ' + str(e).splitlines()[0][:200])
         I = json.load(open(os.path.join(bo, 'index.json'), encoding='utf-8')); prevI = None
         try: prevI = json.load(open(os.path.join(A.prev, '_bestiary_index.json'), encoding='utf-8')) if A.prev else None
         except Exception: prevI = None
