@@ -7,6 +7,7 @@ The campaign's tools, published with GitHub Pages from this branch (`main`).
 | `CharacterSheet.html` | The character sheet (players log in with their character's PIN) |
 | `Spells.html` / `Spells-Public.html` | Spell lists |
 | `DoreniaMapViewer.html` / `DoreniaMapViewer-Public.html` | The world map (reads `map-data.json`, `map-data-aeloria.json`) |
+| `map3d/editor.html` | The Dorenia terrain editor, and the 3D land the sheet's World Map shows |
 | `Cosmology.html` / `Cosmology of Aeloria.html` | Cosmology pages |
 
 Also on `main`: the map and its flags (`DoreniaMap.jpg`, `Aeloria.jpeg`, `*_flag.png`, `calyrosbanner.png`), item pictures (`item-images/`),
@@ -14,6 +15,20 @@ summon pictures (`summon-images/`), and the weekly 5e.tools sync (`sync5e/`, `.g
 
 The **`data` branch** holds what the sheet saves and reads while you play: characters and DM settings (`chars/`), map tokens
 (`tokens/`), Atlas exports (`atlas/`), `spells/` and the PDF template (`templates/`). Nothing else belongs there.
+
+---
+
+# The 3D map (`map3d/`)
+
+In the character sheet, **World Map → 3D** shows Dorenia in 3D behind the same pins, routes, regions and tools. The 3D land uses
+the same 4000 × 4000 coordinates as `DoreniaMap.jpg`, so the scale (1 hex = 3 miles) and every measured distance stay the same.
+The flat map is unchanged and is still what opens first.
+
+- **Editing:** DMs get a **Terrain** button beside **3D**. It opens `map3d/editor.html`. Drafts are kept in that browser; **Publish** saves
+  them to `map3d/edits.json` on `main`, and players see them once GitHub Pages has updated (usually a minute or two).
+- **Everything in `map3d/` is public**, like the rest of this repository. Keep secrets out of what you publish. The Underdark is left out on purpose.
+- **When the sheet is rebuilt elsewhere:** if a new `CharacterSheet.html` has no 3D button, run
+  `python3 tools/map3d/add-3d-to-sheet.py CharacterSheet.html CharacterSheet.html`.
 
 ---
 
