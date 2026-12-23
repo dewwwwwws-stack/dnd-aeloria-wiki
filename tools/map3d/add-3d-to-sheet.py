@@ -56,6 +56,8 @@ r("#zoom { position: absolute;","""/* the 3D view */
 #v3c > div button { width: 32px; padding: 0; font-size: 15px; }
 #v3c button:hover, #v3c button[aria-pressed=true] { color: var(--accent); border-color: var(--accent); }
 #v3n { display: inline-block; font-style: normal; font-size: 12px; }
+#vp.ug #g-routes, #vp.ug #g-regions, #vp.ug .mk, #vp.ug .lbl { display: none; }
+body.v3ug [data-act="t-political"], body.v3ug [data-act="t-pin"], body.v3ug [data-act="t-marker"], body.v3ug [data-act="t-route"], body.v3ug [data-act="t-region"], body.v3ug [data-act="t-border"], body.v3ug [data-act="t-label"], body.v3ug [data-act="t-party"], body.v3ug [data-act="t-scale"] { display: none; }
 #v3l { position: absolute; inset: 0; z-index: 21; display: grid; place-content: center; justify-items: center; gap: 10px; background: color-mix(in srgb, var(--bg) 72%, transparent); font-family: var(--font-ui); font-size: 14px; color: var(--text); pointer-events: none; }
 #v3l i { width: 200px; height: 4px; border-radius: 2px; background: var(--border); overflow: hidden; }
 #v3l i b { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; }
@@ -71,6 +73,7 @@ r("#zoom { position: absolute;","""/* the 3D view */
 r("lv('names', false));","V3.on ? lv('names3', true) : lv('names', false));")
 r("  h += row('names', 'Place names on the map', false);","  h += V3.on ? row('names3', 'Place names on the map', true) : row('names', 'Place names on the map', false);")
 r("e.dataset.k = 'marker'; e.dataset.id = m.id;\n","e.dataset.k = 'marker'; e.dataset.id = m.id; e.dataset.cat = m.cat;\n")
+r("function goTo(k, id) {\n","function goTo(k, id) {\n  V3.surface();\n")
 # ---- buttons
 r("  panel: '<svg","  cube: '<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linejoin=\"round\"><path d=\"M12 2l9 5v10l-9 5-9-5V7z\"/><path d=\"M3 7l9 5 9-5M12 12v10\"/></svg>',\n  hills: '<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linejoin=\"round\"><path d=\"M2 20l7-13 4 7 3-5 6 11z\"/></svg>',\n  panel: '<svg")
 r("  if (ST.canPin && !DM) a += tbtn('pin'","  if (V3.can()) a += tbtn('v3', 'cube', V3.busy ? 'Loading…' : '3D', V3.on, V3.on ? 'Back to the flat map' : 'See the land in 3D: same pins, routes and distances');\n  if (V3.can() && ST.publish3d) a += tbtn('terrain', 'hills', 'Terrain', false, 'Shape the 3D land: hills, forests, towns, roads');\n  if (ST.canPin && !DM) a += tbtn('pin'")

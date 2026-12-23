@@ -22,11 +22,11 @@ The **`data` branch** holds what the sheet saves and reads while you play: chara
 
 In the character sheet, **World Map → 3D** shows Dorenia in 3D behind the same pins, routes, regions and tools. The 3D land uses
 the same 4000 × 4000 coordinates as `DoreniaMap.jpg`, so the scale (1 hex = 3 miles) and every measured distance stay the same.
-The flat map is unchanged and is still what opens first.
+The flat map is unchanged and is still what opens first. **Underground**, in the 3D view, shows the Underdark beneath the same map.
 
 - **Editing:** DMs get a **Terrain** button beside **3D**. It opens `map3d/editor.html`. Drafts are kept in that browser; **Publish** saves
   them to `map3d/edits.json` on `main`, and players see them once GitHub Pages has updated (usually a minute or two).
-- **Everything in `map3d/` is public**, like the rest of this repository. Keep secrets out of what you publish. The Underdark is left out on purpose.
+- **Everything in `map3d/` is public**, like the rest of this repository. Keep secrets out of what you publish.
 - **When the sheet is rebuilt elsewhere:** if a new `CharacterSheet.html` has no 3D button, run
   `python3 tools/map3d/add-3d-to-sheet.py CharacterSheet.html CharacterSheet.html`.
 

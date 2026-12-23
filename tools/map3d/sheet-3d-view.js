@@ -98,7 +98,7 @@ const V3 = (() => {
   function drape() { clearTimeout(drapeT); drapeT = setTimeout(drapeNow, 60); }
   function drapeNow() {
     if (!on) return;
-    const show = !!gReg().childElementCount, R = show ? (M.regions || []).filter(r => r.points && r.points.length > 2) : [], key = JSON.stringify(R.map(r => [r.points, r.extra, r.color, r.flag, r.flag && !!flag(r.flag).ok, hidOf(r, null)]));
+    const show = !!gReg().childElementCount && !E.isUnder, R = show ? (M.regions || []).filter(r => r.points && r.points.length > 2) : [], key = JSON.stringify(R.map(r => [r.points, r.extra, r.color, r.flag, r.flag && !!flag(r.flag).ok, hidOf(r, null)]));
     if (key === drapeKey) return; drapeKey = key;
     if (!R.length) { E.drape(null); return; }
     const n = 2048, c = document.createElement('canvas'), g = c.getContext('2d'), q = n / VP.W; c.width = c.height = n;
@@ -158,8 +158,15 @@ const V3 = (() => {
     if (!b) { b = document.createElement('div'); b.id = 'v3c'; b.className = 'vp-nopan'; VP.vp.appendChild(b); b.onclick = e => { const t = e.target.closest('[data-v]'); if (t) act(t.dataset.v); }; }
     b.hidden = false; const h = HOURS.find(q => Math.abs(q[0] - E.hour) < .2) || [0, 'Light'];
     const B = (v, t, i, p) => `<button data-v="${v}" title="${t}" aria-label="${t}"${p == null ? '' : ` aria-pressed="${p}"`}>${i}</button>`;
-    b.innerHTML = `<div>${B('l', 'Turn left', '↶')}${B('n', 'North up', '<i id="v3n">▲</i>')}${B('r', 'Turn right', '↷')}</div>` + B('t', 'Tilt', E.cam.pit > 1.3 ? 'Tilt' : 'From above') + B('h', 'Time of day', h[1]) + B('m', 'Moving water, wind and flames', 'Motion', E.motion) + (E.hasLuminos ? B('u', 'Show the flying city of Luminos', 'Luminos', E.luminos) : '');
+    b.innerHTML = `<div>${B('l', 'Turn left', '↶')}${B('n', 'North up', '<i id="v3n">▲</i>')}${B('r', 'Turn right', '↷')}</div>` + B('t', 'Tilt', E.cam.pit > 1.3 ? 'Tilt' : 'From above') + B('d', 'The Underdark, beneath the same map', E.isUnder ? 'Surface' : 'Underground', E.isUnder) + (E.isUnder ? '' : B('h', 'Time of day', h[1])) + B('m', 'Moving water, wind and flames', 'Motion', E.motion) + (E.hasLuminos && !E.isUnder ? B('u', 'Show the flying city of Luminos', 'Luminos', E.luminos) : '');
     needle();
+  }
+  // the Underdark: the same place on the map, one world down. Surface pins and roads stay up there; parties and measuring come along
+  let going = false;
+  async function below(v) {
+    if (!E || going || E.isUnder === v) return; going = true; if (mode !== 'view' && mode !== 'measure') setMode('view'); closePop(); bar(40); await new Promise(r => setTimeout(r, 60));
+    try { await E.under(v); } catch (e) { toast("The Underdark couldn't be opened"); }
+    going = false; bar(null); if (!E) return; const u = E.isUnder; VP.vp.classList.toggle('ug', u); document.body.classList.toggle('v3ug', u); polys.clear(); drapeKey = ''; if (u) E.drape(null); drape(); apply(); ctl();
   }
   function act(v) {
     const c = E.cam;
@@ -167,6 +174,7 @@ const V3 = (() => {
     else if (v === 'n') go({ yaw: 0 }, 450);
     else if (v === 't') { go({ pit: c.pit > 1.3 ? 0.75 : 1.55 }, 500); setTimeout(ctl, 540); }
     else if (v === 'h') { const i = HOURS.findIndex(q => Math.abs(q[0] - E.hour) < .2); E.hour = HOURS[(i + 1) % HOURS.length][0]; }
+    else if (v === 'd') { below(!E.isUnder); return; }
     else if (v === 'm') E.motion = !E.motion;
     else if (v === 'u') { E.luminos = !E.luminos; polys.clear(); apply(); }
     ctl();
@@ -208,13 +216,14 @@ const V3 = (() => {
     watch.observe(VP.svg, { childList: true, subtree: true }); apply(); lines(); drape(); go(s < VP.fitS * 1.15 ? whole(.95) : { pit: .95 }, 900); setTimeout(ctl, 950); ctl(); drawAll(); renderTools(); renderSide();
   }
   function disable() {
-    if (!on) return; cancelAnimationFrame(an); const s = api.scale, c = { x: E.cam.x / k, y: E.cam.y / k }, r = vr(); on = false; watch.disconnect(); flatAgain(); VP.setD3(null); VP.vp.classList.remove('d3');
+    if (!on) return; if (E.isUnder) { below(false); } VP.vp.classList.remove('ug'); document.body.classList.remove('v3ug'); cancelAnimationFrame(an); const s = api.scale, c = { x: E.cam.x / k, y: E.cam.y / k }, r = vr(); on = false; watch.disconnect(); flatAgain(); VP.setD3(null); VP.vp.classList.remove('d3');
     VP.svg.setAttribute('viewBox', `0 0 ${VP.W} ${VP.H}`); frame.style.display = 'none';
     VP._.anchors.forEach(a => { a.el.style.visibility = ''; a.el.classList.remove('beh'); });
     VP._.set(s, r.width / 2 - c.x * s, r.height / 2 - c.y * s); drawAll(); ctl(); renderTools(); renderSide();
   }
   return {
     get on() { return on; }, get busy() { return busy; }, can, get E() { return E; },
+    surface() { if (on && E.isUnder) below(false); },   // a place was picked from the list: it is up there
     toggle() { want = !on; lsSet('aelmap_3d', want); on ? disable() : enable(); },
     // another map was opened: 3D is only there for the maps that have it
     map() { if (on && !can()) disable(); else if (on) { VP.svg.removeAttribute('viewBox'); apply(); } else if (want && can()) setTimeout(enable, 60); },
