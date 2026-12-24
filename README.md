@@ -30,6 +30,8 @@ The flat map is unchanged and is still what opens first. **Underground**, in the
   lists the nations, starts and ends wars (the front line draws itself where the two sides meet) and saves borders to compare or restore.
 - **Layers:** everyone chooses what their own map shows (places, paths, regions, parties and so on, down to a single path or party).
   **Start players with my layers** sets what players see the first time.
+- **Two worlds:** Dorenia's land is in `map3d/`, and all of Aeloria's is in `map3d/aeloria/` (heights, art, trees, coast). `map3d/editor.html` runs both;
+  `editor.html?map=aeloria` opens the second. Aeloria's published edits go to `map3d/aeloria/edits.json`.
 - **Table TV:** `MapTV.html` shows only what players may see (`chars/_map.json` on `data`). In the DM's World Map, **Layers → TV** steers it. Options in its address:
   `?party=<campaign id>`, `&text=1.4`, `&rotate=180`, `&view=flat`, `&map=aeloria`. It runs `map3d/app.html`, a copy of the sheet's map app that `add-3d-to-sheet.py` writes.
 - **Editing the land:** DMs get a **Terrain** button under **Edit**. It opens `map3d/editor.html`. Drafts are kept in that browser; **Publish** saves

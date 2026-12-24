@@ -57,7 +57,7 @@ const TV = (() => {
         if (typeof m.party === 'string' && ST.setParty) ST.setParty(m.party);
         if (m.map && m.map !== MID && WORLD.maps[m.map]) { showMap(m.map); await new Promise(r => setTimeout(r, 400)); }
         if (m.vis && typeof m.vis === 'object') { const v = {}; Object.keys(m.vis).slice(0, 600).forEach(k => { v[k] = !!m.vis[k]; }); if (JSON.stringify(v) !== JSON.stringify(viewVis)) { viewVis = v; drawAll(); renderSide(); renderTools(); } }
-        const l = m.look || {}; if (V3.can() && !!l.v3 !== V3.on && !V3.busy) { V3.toggle(); for (let i = 0; i < 400 && (V3.busy || !!l.v3 !== V3.on) && V3.wants === !!l.v3; i++) await new Promise(r => setTimeout(r, 100)); }
+        const l = m.look || {}; for (let i = 0; i < 600 && V3.busy; i++) await new Promise(r => setTimeout(r, 100)); if (V3.can() && !!l.v3 !== V3.on && !V3.busy) { V3.toggle(); for (let i = 0; i < 400 && (V3.busy || !!l.v3 !== V3.on) && V3.wants === !!l.v3; i++) await new Promise(r => setTimeout(r, 100)); }
         const x = num(l.x, 0, 1e5, VP.W / 2), y = num(l.y, 0, 1e5, VP.H / 2), sp = num(l.span, 20, 1e5, VP.H);
         if (V3.on) await V3.show(Object.assign({}, l, { x, y, span: sp }), 420); else { const r = VP.vp.getBoundingClientRect(); VP.flyTo(VP.H - y, x, r.height * Math.min(1, r.width / r.height) / sp); }
         meas = { pts: (Array.isArray(m.meas) ? m.meas : []).slice(0, 60).map(p => ({ lat: num(p[0], -1e5, 1e5, 0), lng: num(p[1], -1e5, 1e5, 0) })) }; drawDraft(); showCard(m.card);

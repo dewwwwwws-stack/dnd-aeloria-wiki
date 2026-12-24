@@ -21,14 +21,15 @@ const WAR = (() => {
   const say = v => { const m = mi(v); if (m == null) return ''; return (m >= 10000 ? Math.round(m / 100) * 100 : m >= 100 ? Math.round(m / 10) * 10 : Math.round(m)).toLocaleString('en-GB') + ' sq mi'; };
   const size = r => say(px2(land(r)));
 
-  // ── the coast (only Dorenia has one to follow) ──
+  // ── the coast, for the maps that have one to follow: file, picture size ──
+  const COASTS = { dorenia: ['coast.json', 4000, 4000], aeloria: ['aeloria/coast.json', 5724, 3482] };
   async function loadCoast() {
-    if (coastAsked) return; coastAsked = true;
+    const id = MID, C = Object.hasOwn(COASTS, id) && COASTS[id]; if (!C || coastAsked === id) return; coastAsked = id; coast = null;
     const tries = []; try { const u = new URL('map3d/', document.baseURI); if (/^https?:$/.test(u.protocol)) tries.push(u.href); } catch (e) {} tries.push('https://dewwwwwws-stack.github.io/dnd-aeloria-wiki/map3d/');
-    for (const u of tries) try { const r = await fetch(u + 'coast.json'); if (r.ok) { coast = (await r.json()).map(g => g.map(p => [p[0], 4000 - p[1]])); if (mode === 'take') renderHud(); return; } } catch (e) {}
-    coastAsked = false;
+    for (const u of tries) try { const r = await fetch(u + C[0]); if (r.ok) { const j = await r.json(); if (coastAsked !== id) return; coast = j.map(g => g.map(p => [p[0], C[2] - p[1]])); if (mode === 'take') renderHud(); return; } } catch (e) {}
+    if (coastAsked === id) coastAsked = false;
   }
-  const shore = () => MID === 'dorenia' && M.w === 4000 && coast;
+  const shore = () => coastAsked === MID && Object.hasOwn(COASTS, MID) && M.w === COASTS[MID][1] && coast;
 
   // ── taking land ──
   // a line drawn close to a border is meant to be on it
@@ -116,7 +117,7 @@ const WAR = (() => {
     if (!(M.regions || []).length) { toast('Draw a region first'); return; }
     if (id) T.who = id; if (!reg(T.who)) T.who = (M.regions.find(r => (r.war || []).length) || M.regions.find(r => /rimmar/i.test(r.name)) || M.regions[0]).id;
     if (!['any', 'empty'].includes(T.from) && (!reg(T.from) || T.from === T.who)) T.from = 'any';
-    if (MID === 'dorenia') loadCoast();
+    loadCoast();
     if (mode !== 'take') setMode('take'); else { renderHud(); drawAll(); }
   }
   function hud(btn) {

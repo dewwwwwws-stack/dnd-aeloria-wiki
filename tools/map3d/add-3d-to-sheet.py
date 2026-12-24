@@ -167,7 +167,7 @@ r("  const a = t.dataset.act, id = t.dataset.id;\n","""  const a = t.dataset.act
   if (a === 't-edit') { dmOpen = !dmOpen; lsSet('aelmap_edit', dmOpen); if (!dmOpen && !['view', 'measure', 'pin'].includes(mode)) setMode('view'); renderTools(); return; }
 """)
 r("  M = WORLD.maps[MID] || M; loadPins();\n  closePop();","  M = WORLD.maps[MID] || M; loadPins();\n  if (pathEdit && !pathObj()) { pathEdit = null; mode = 'view'; }\n  closePop();")
-r("  MID = id; M = WORLD.maps[id];\n","  MID = id; M = WORLD.maps[id]; WAR.clear();\n")
+r("  MID = id; M = WORLD.maps[id];\n","  V3.leave(id); MID = id; M = WORLD.maps[id]; WAR.clear();\n")
 # the toolbar
 r("""    <div class="tools right" id="tools-side"></div>
   </div>""","""    <div class="tools right" id="tools-side"></div>
@@ -402,7 +402,7 @@ open(APPF,'w',encoding='utf-8',newline='').write(h)   # the same map app, for th
 t=t[:AT]+enc(h)+t[END:]
 # ---- the DM's publish step, saved the way map-data.json already is
 a="    save: w => { _mapMaster = w; mapScheduleSave(); },\n";assert t.count(a)==1
-t=t.replace(a,a+"    // the terrain editor's published land (map3d/edits.json on main: everyone can read it)\n    publish3d: async j => { const f = 'map3d/edits.json', sha = await GH.getFileShaAtPath(f, 'main'); await GH.putBinaryFile(f, btoa(unescape(encodeURIComponent(JSON.stringify(j)))), sha, 'main'); },\n")
+t=t.replace(a,a+"    // the terrain editor's published land (map3d/edits.json, or map3d/aeloria/edits.json, on main: everyone can read it)\n    publish3d: async (j, id) => { const f = id === 'aeloria' ? 'map3d/aeloria/edits.json' : 'map3d/edits.json', sha = await GH.getFileShaAtPath(f, 'main'); await GH.putBinaryFile(f, btoa(unescape(encodeURIComponent(JSON.stringify(j)))), sha, 'main'); },\n")
 LVA="    Object.entries(m.layerVisibility || {}).forEach(([k, v]) => { if (mc[k] || (k.startsWith('route_') && rc[k.slice(6)])) lv[k] = v; });"
 LVB=LVA.replace("rc[k.slice(6)])) lv","rc[k.slice(6)]) || (!wiki && (/^(places|names3?|routes|regions|rnames|flags|fronts|parties|pins|labels|pt_.+)$/.test(k) || (m.routes || []).some(r => 'rt_' + r.id === k && sees(r)) || (m.regions || []).some(r => 'rg_' + r.id === k && sees(r))))) lv")
 assert t.count(LVA)==1 and LVA!=LVB;t=t.replace(LVA,LVB)
