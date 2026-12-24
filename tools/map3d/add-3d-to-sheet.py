@@ -321,6 +321,42 @@ r("  #side { position: absolute; right: 0; top: 0; bottom: 0; width: min(320px, 
   body.full #v3c { top: calc(10px + var(--st, 0px)); right: 58px; }
   body.full #hud.wide { top: auto; bottom: calc(8px + var(--sab, 0px)); }
   body.full .popa #pop { padding-bottom: var(--sab, 0px); }""")
+# ═══════════ the DM's edit mode: the map only looks until Edit is switched on
+r("let dmOpen = lsGet('aelmap_edit'); if (dmOpen == null) dmOpen = innerWidth > 760;",r"""// Edit mode (DM). Off every time the map opens: until it is on, nothing on the map can be moved, drawn, renamed or deleted
+let dmOpen = false;
+const ED = () => DM && dmOpen;
+const EDITS = /^(edit-.+|path-.+|add-part|extend-.+|vx-del|part-del|scale-clear|party-(back|join|end|remove)|del-route|cat-(new|edit)|map-(add|edit)|take-.+|war-.+|hist-(save|back|del)|lay-start|finish|draft-undo|freehand|meas-cal|t-(marker|label|route|region|border|party|scale|terrain|gear|undo|pin|take))$/;
+let lockT = 0;
+const locked = () => { if (!DM || dmOpen) return false; if (Date.now() - lockT > 1200) { lockT = Date.now(); toast('Turn on Edit to change the map'); } return true; };
+function lockLook() { document.body.classList.toggle('locked', DM && !dmOpen); document.body.classList.toggle('editing', ED()); try { parent.document.body.classList.toggle('map-editing', ED()); } catch (e) {} }
+function setEdit(v) {
+  if (!DM || dmOpen === v) return;
+  if (!v) { if (!['view', 'measure'].includes(mode)) setMode('view'); if (!$('modal').hidden) closeForm(); }   // finish what is open while it can still be saved
+  dmOpen = v; closePop(); lockLook(); drawAll(); renderTools(); renderSide(); toast(v ? 'Edit mode is on' : 'Edit mode is off');
+}""")
+r("dmOpen = !dmOpen; lsSet('aelmap_edit', dmOpen); if (!dmOpen && !['view', 'measure', 'pin'].includes(mode)) setMode('view'); renderTools(); return;","setEdit(!dmOpen); return;")
+r("  if (WAR.act(a, id, t) || LAY.act(a, id, t)) return;\n","  if (DM && !dmOpen && EDITS.test(a)) { locked(); return; }\n  if (WAR.act(a, id, t) || LAY.act(a, id, t)) return;\n")
+r("function setMode(m, keepMeasure) {\n","function setMode(m, keepMeasure) {\n  if (!['view', 'measure'].includes(m) && locked()) return;\n")
+r("function snap() { if (!DM) return;","function snap() { if (!DM) return; if (locked()) throw new Error('The map is not in edit mode');")
+r("  if (DM && ST.save) ST.save(WORLD);","  if (ED() && ST.save) ST.save(WORLD);")
+r("function undo() {\n","function undo() {\n  if (locked()) return;\n")
+r("(DM ? ' drag vp-nopan' : '')","(ED() ? ' drag vp-nopan' : '')")
+r("(DM ? 'ed vp-nopan' : '')","(ED() ? 'ed vp-nopan' : '')")
+r("(p.dm ? DM : ST.canPin)","(p.dm ? ED() : ST.canPin)")
+r("' grp' : '') + (DM ? ' vp-nopan' : '')","' grp' : '') + (ED() ? ' vp-nopan' : '')")
+r("else if (h.k === 'label' && DM) editLabel(h.id);","else if (h.k === 'label' && ED()) editLabel(h.id);")
+r("</div>${DM ? `<div class=\"pa\"><button class=\"btn sm pri\" data-act=\"take-for\"","</div>${ED() ? `<div class=\"pa\"><button class=\"btn sm pri\" data-act=\"take-for\"")
+r("tbtn('edit', 'border', 'Edit', dmOpen, 'Show or hide the editing tools')","`<button class=\"tb ${dmOpen ? 'on' : ''}\" id=\"t-edit\" data-act=\"t-edit\" aria-pressed=\"${dmOpen}\" title=\"${dmOpen ? 'Stop editing: nothing can be changed by accident' : 'Turn on editing: until then nothing on the map can be changed'}\">${dmOpen ? ICON.done : ICON.lock}<span class=\"tl\">${dmOpen ? 'Done editing' : 'Edit'}</span></button>`")
+r("  layers: '<svg","  lock: '<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M4 20l1-4L16 5l3 3L8 19zM14 7l3 3\"/></svg>',\n  done: '<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M5 13l4.5 4.5L19 7\"/></svg>',\n  layers: '<svg")
+r("\nVP.init();\n","\nlockLook();\nVP.init();\n")
+r("/* layers */\n","""/* edit mode */
+body.locked :is([data-act^="edit-"], [data-act^="path-"], [data-act="add-part"], [data-act="party-join"], [data-act="party-end"], [data-act="party-remove"], [data-act="del-route"], [data-act^="cat-"], [data-act="map-add"], [data-act="map-edit"], [data-act^="take-"], [data-act^="war-"], [data-act="hist-save"], [data-act="hist-back"], [data-act="hist-del"], [data-act="lay-start"], [data-act="meas-cal"], [data-act="t-undo"], [data-act="t-pin"], .nbar, .lockhide) { display: none !important; }
+body.editing #vp::after { content: ''; position: absolute; inset: 0; z-index: 18; border: 2px solid var(--accent); pointer-events: none; }
+body.editing #t-edit { background: var(--accent); border-color: var(--accent); color: var(--on-accent, #fff); }
+/* layers */
+""")
+r("if (DM) h += `<div class=\"sh\">Players</div><div class=\"note\">Players choose","if (ED()) h += `<div class=\"sh\">Players</div><div class=\"note\">Players choose")
+r("|| '<div class=\"note\">No wars. Add one and the front line is drawn wherever the two sides meet.</div>'","|| `<div class=\"note\">No wars. ${ED() ? 'Add one' : 'Turn on Edit to add one'} and the front line is drawn wherever the two sides meet.</div>`")
 t=t[:AT]+enc(h)+t[END:]
 # ---- the DM's publish step, saved the way map-data.json already is
 a="    save: w => { _mapMaster = w; mapScheduleSave(); },\n";assert t.count(a)==1

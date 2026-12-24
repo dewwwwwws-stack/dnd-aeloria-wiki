@@ -24,6 +24,7 @@ In the character sheet, **World Map → 3D** shows Dorenia in 3D behind the same
 the same 4000 × 4000 coordinates as `DoreniaMap.jpg`, so the scale (1 hex = 3 miles) and every measured distance stay the same.
 The flat map is unchanged and is still what opens first. **Underground**, in the 3D view, shows the Underdark beneath the same map.
 
+- **Edit mode:** the DM's map opens locked. Nothing on it can be changed until **Edit** is switched on, and it locks again each time the map opens.
 - **Borders and wars:** in the World Map, **Edit → Take land** annexes, occupies or contests land for a nation (lasso, brush or points). The **Nations** panel
   lists the nations, starts and ends wars (the front line draws itself where the two sides meet) and saves borders to compare or restore.
 - **Layers:** everyone chooses what their own map shows (places, paths, regions, parties and so on, down to a single path or party).
