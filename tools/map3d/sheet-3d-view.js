@@ -5,7 +5,8 @@
 // ═══════════════════════════════════════════════════════════
 const V3 = (() => {
   const PAGES = 'https://dewwwwwws-stack.github.io/dnd-aeloria-wiki/map3d/', FO = 1 / Math.tan(0.38);
-  let on = false, busy = false, want = lsGet('aelmap_3d') === true, frame = null, E = null, base = null, html = null, k = 1, raf = 0, an = 0, edits = null;
+  const KEY3 = ST.tv ? 'aelmap_3d_tv' : 'aelmap_3d';
+  let on = false, busy = false, want = ST.tv ? !ST.flat : lsGet(KEY3) === true, frame = null, E = null, base = null, html = null, k = 1, raf = 0, an = 0, edits = null;
   let rot = null, pin = null, grab = null, drapeKey = '', drapeT = 0, polys = new Map(), linesAt = 0;
   const HOURS = [[14.5, 'Day'], [17.25, 'Dusk'], [23, 'Night'], [6.75, 'Dawn']];
   const can = () => !!M && MID === 'dorenia' && M.w > 0 && Math.abs(M.w / M.h - 1) < 0.01;
@@ -120,12 +121,12 @@ const V3 = (() => {
   const dMin = 70, dMax = () => Math.min(11000, distOf(VP.fitS * 0.6));
   const at = e => { const r = vr(); return [e.clientX - r.left, e.clientY - r.top]; };
   const lim = () => { const c = E.cam; c.d = Math.max(dMin, Math.min(dMax(), c.d)); c.pit = Math.max(0.2, Math.min(1.55, c.pit)); c.x = Math.max(0, Math.min(4000, c.x)); c.y = Math.max(0, Math.min(4000, c.y)); };
-  function go(t, ms) {
+  function go(t, ms, glide) {
     cancelAnimationFrame(an); const c = E.cam, a = { x: c.x, y: c.y, d: c.d, pit: c.pit, yaw: c.yaw }, t0 = performance.now(), D = ms == null ? 600 : ms;
     if (t.yaw != null) { let q = (t.yaw - a.yaw) % (2 * Math.PI); if (q > Math.PI) q -= 2 * Math.PI; if (q < -Math.PI) q += 2 * Math.PI; t = Object.assign({}, t, { yaw: a.yaw + q }); }
     const put = e => { for (const q in t) c[q] = q === 'd' ? a.d * Math.pow(t.d / a.d, e) : a[q] + (t[q] - a[q]) * e; lim(); apply(); };
     if (D <= 0 || matchMedia('(prefers-reduced-motion: reduce)').matches) { put(1); return; }
-    const step = n => { if (!on) return; const u = Math.min(1, (n - t0) / D), e = u < .5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2; put(e); if (u < 1) an = requestAnimationFrame(step); }; an = requestAnimationFrame(step);
+    const step = n => { if (!on) return; const u = Math.min(1, (n - t0) / D), e = glide ? 1 - (1 - u) * (1 - u) : u < .5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2; put(e); if (u < 1) an = requestAnimationFrame(step); }; an = requestAnimationFrame(step);
   }
   function zoomAt(f, cx, cy) {
     cancelAnimationFrame(an); const r = vr(), a = E.hit(cx - r.left, cy - r.top), c = E.cam, o = c.d; c.d = Math.max(dMin, Math.min(dMax(), o / f));
@@ -211,7 +212,7 @@ const V3 = (() => {
   function drop() { if (frame) frame.remove(); frame = null; E = null; drapeKey = ''; polys.clear(); }
   async function enable() {
     if (on || busy || !can()) return; busy = true; renderTools();
-    try { await load(); } catch (e) { bar(null); drop(); busy = false; want = false; lsSet('aelmap_3d', false); renderTools(); if (e.message) toast(e.message + '. Showing the flat map.'); return; }
+    try { await load(); } catch (e) { bar(null); drop(); busy = false; want = false; lsSet(KEY3, false); renderTools(); if (e.message) toast(e.message + '. Showing the flat map.'); return; }
     bar(null); busy = false; if (!can()) { renderTools(); return; }
     k = 4000 / M.w; const s = VP._.s, r = vr(), c = E.cam;
     c.x = (r.width / 2 - VP._.tx) / s * k; c.y = (r.height / 2 - VP._.ty) / s * k; c.d = distOf(s); c.yaw = 0; c.pit = 1.55;
@@ -226,8 +227,17 @@ const V3 = (() => {
   }
   return {
     get on() { return on; }, get busy() { return busy; }, can, get E() { return E; },
+    get wants() { return want; },
+    // where this map is looking, and looking there from another screen (the table TV)
+    look() { const c = E.cam, r = vr(), a = Math.min(1, r.width / Math.max(1, r.height)), q = n => Math.round(n * 1000) / 1000; return { x: Math.round(c.x / k * 10) / 10, y: Math.round(c.y / k * 10) / 10, span: Math.round(2 * c.d / FO * a / k * 10) / 10, pit: q(c.pit), yaw: q(c.yaw), hour: E.hour, under: !!E.isUnder, motion: !!E.motion, lum: !!E.luminos }; },
+    async show(o, ms) {
+      if (!on) return; const n = (v, a, b, d) => Number.isFinite(+v) ? Math.max(a, Math.min(b, +v)) : d, c = E.cam;
+      if (typeof o.under === 'boolean' && o.under !== !!E.isUnder) await below(o.under); if (!on) return;
+      const h = n(o.hour, 0, 24, E.hour); if (Math.abs(h - E.hour) > .01) E.hour = h; if (typeof o.motion === 'boolean' && o.motion !== !!E.motion) E.motion = o.motion; if (!E.isUnder && typeof o.lum === 'boolean' && o.lum !== !!E.luminos) { E.luminos = o.lum; polys.clear(); }
+      const r = vr(), a = Math.min(1, r.width / Math.max(1, r.height)); go({ x: o.x * k, y: o.y * k, d: n(o.span * k * FO / 2 / a, 70, 11000, c.d), pit: n(o.pit, .2, 1.55, c.pit), yaw: n(o.yaw, -99, 99, c.yaw) }, ms, true); ctl();
+    },
     surface() { if (on && E.isUnder) below(false); },   // a place was picked from the list: it is up there
-    toggle() { want = !on; lsSet('aelmap_3d', want); on ? disable() : enable(); },
+    toggle() { want = !on; lsSet(KEY3, want); on ? disable() : enable(); },
     // another map was opened: 3D is only there for the maps that have it
     map() { if (on && !can()) disable(); else if (on) { VP.svg.removeAttribute('viewBox'); apply(); } else if (want && can()) setTimeout(enable, 60); },
     // the DM's terrain editor, over the map; publishing goes through the sheet

@@ -258,7 +258,7 @@ r("@media (max-width: 760px) {\n  #side {","""@media (max-width: 760px) {
   #pop .px { top: 8px; right: 10px; font-size: 20px; padding: 8px; }
   #side {""")
 
-r("\nVP.init();\n","\n"+rd('sheet-land.js')+rd('sheet-wars.js')+rd('sheet-layers.js')+rd('sheet-3d-view.js')+"\nVP.init();\n")
+r("\nVP.init();\n","\n"+rd('sheet-land.js')+rd('sheet-wars.js')+rd('sheet-layers.js')+rd('sheet-tv.js')+rd('sheet-3d-view.js')+"\nVP.init();\n")
 r("  if (a === 't-political') {","  if (a === 't-v3') { if (!V3.on) V3.toggle(); return; }\n  if (a === 't-terrain') { V3.editor(); return; }\n  if (a === 't-political') {")
 # ═══════════ layers for everyone, and full screen
 r("function lv(k, dflt) {\n  if (viewVis[k] !== undefined) return viewVis[k];\n","function lv(k, dflt) {\n  if (viewVis[k] !== undefined) return viewVis[k];\n  if (!DM && M.layerVisibility && M.layerVisibility[k] !== undefined) return M.layerVisibility[k] !== false;   // what the DM starts players with\n")
@@ -357,6 +357,48 @@ body.editing #t-edit { background: var(--accent); border-color: var(--accent); c
 """)
 r("if (DM) h += `<div class=\"sh\">Players</div><div class=\"note\">Players choose","if (ED()) h += `<div class=\"sh\">Players</div><div class=\"note\">Players choose")
 r("|| '<div class=\"note\">No wars. Add one and the front line is drawn wherever the two sides meet.</div>'","|| `<div class=\"note\">No wars. ${ED() ? 'Add one' : 'Turn on Edit to add one'} and the front line is drawn wherever the two sides meet.</div>`")
+# ═══════════ the table TV
+r("  M = WORLD.maps[MID]; drawAll(); renderSide();\n};","  M = WORLD.maps[MID]; drawAll(); renderSide(); TV.again();   // a card on the TV goes when its place is hidden\n};")
+r("sideOpen = innerWidth > 760 ? (lsGet('aelmap_side') !== false) : false;","sideOpen = !ST.tv && innerWidth > 760 ? (lsGet('aelmap_side') !== false) : false;")
+r("role=\"tab\">Nations</button>","role=\"tab\">Nations</button>${TVTAB}")
+h=h.replace("${TVTAB}","<button class=\"stab\" data-tab=\"tv\" id=\"tvtab\" role=\"tab\" hidden>TV</button>")
+r("sideTab === 'nations' ? WAR.panel() :","sideTab === 'nations' ? WAR.panel() : sideTab === 'tv' ? TV.html() :")
+r("|| LAY.act(a, id, t)) return;","|| LAY.act(a, id, t) || TV.act(a, id, t)) return;")
+r("VP.on('click', e => {\n  const h = hitAt(e.target);","VP.on('click', e => {\n  if (TV.tap(e)) return;\n  const h = hitAt(e.target);")
+r("function closePop() { if (popAt) {","function closePop() { TV.opened(); if (popAt) {")
+i=h.index("function popMarker(m) {");j=h.index("function popPin(p) {",i);b=h[i:j]
+for k,v in(('marker','m'),('route','r'),('region','r')):
+  n={'marker':'popMarker','route':'popRoute','region':'popRegion'}[k];x=b.index('function '+n);y=b.index('  openPop(h,',x);e=b.index('\n',y);b=b[:e]+f" TV.opened('{k}', {v}.id);"+b[e:]
+h=h[:i]+b+h[j:]
+r("      <div id=\"fs\" class=\"vp-nopan\"></div>","      <div id=\"fs\" class=\"vp-nopan\"></div><button id=\"tvon\" class=\"vp-nopan\" data-act=\"t-tv\" hidden>The TV follows this map</button>\n      <div id=\"tvcard\"></div><div id=\"tvblank\"></div>")
+r("  $('side').classList.toggle('closed', !sideOpen);\n}","  $('side').classList.toggle('closed', !sideOpen); $('tvon').hidden = !(DM && TV.follow);\n}")
+r("\nlockLook();\n","\nlockLook(); { let t = false; try { t = DM && !!parent._mapTv; } catch (e) {} $('tvtab').hidden = !t; }\n")
+r("const lineZ = () => { const s = VP.scale || 1; return Math.max(.42, Math.min(1.7, s)) / s; };","const lineZ = () => { const s = VP.scale || 1; return Math.max(.42, Math.min(1.7, s)) * TV.k / s; };")
+r("textContent.length : 0) * 3.15 + 4, x = q.left","textContent.length : 0) * 3.15 * TV.k + 4, x = q.left")
+r("const box = [x - w, x + w, y + 11, y + 26];","const box = [x - w, x + w, y + 11 * TV.k, y + 26 * TV.k];")
+r("/* edit mode */\n","""/* the table TV: only the map until the pointer moves */
+.stab[hidden] { display: none; }
+.tvh { padding: 12px 14px 6px; font: 600 13px var(--font-ui); color: var(--text3); } .tvh span::before { content: ''; display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--text3); margin-right: 8px; } .tvh .ok { color: var(--text); } .tvh .ok::before { background: #4caf76; }
+.tvn { display: block; font-size: 11px; color: var(--text3); white-space: normal; }
+.tvb { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 14px 10px; }
+#tvon { position: absolute; right: 10px; bottom: 12px; z-index: 19; padding: 5px 11px; border-radius: 14px; border: 1px solid #4caf76; background: color-mix(in srgb, var(--bg2) 88%, transparent); color: var(--text); font: 500 12px var(--font-ui); cursor: pointer; } #tvon[hidden] { display: none; }
+.tvping { width: 0; height: 0; pointer-events: none !important; z-index: 9; } .tvping i { position: absolute; left: -60px; top: -60px; width: 120px; height: 120px; border-radius: 50%; border: 5px solid #ffd34d; box-shadow: 0 0 18px #ffd34d, inset 0 0 14px #ffd34d; opacity: 0; animation: tvp 1.4s ease-out 3; } .tvping i:nth-child(2) { animation-delay: .35s; } .tvping i:nth-child(3) { width: 16px; height: 16px; left: -8px; top: -8px; background: #ffd34d; opacity: 1; animation: none; }
+@keyframes tvp { from { transform: scale(.1); opacity: 1; } to { transform: scale(1); opacity: 0; } }
+#tvblank { position: absolute; inset: 0; z-index: 60; background: #000; opacity: 0; pointer-events: none; transition: opacity .9s; } #tvblank.on { opacity: 1; }
+#tvcard { display: none; }
+body.tv #tvcard { display: flex; gap: calc(22px * var(--tvk, 1)); align-items: center; position: absolute; left: 4vw; bottom: 5vh; z-index: 24; max-width: min(56vw, 1100px); padding: calc(18px * var(--tvk, 1)) calc(26px * var(--tvk, 1)); background: color-mix(in srgb, var(--bg) 86%, transparent); border: 1px solid var(--border2, var(--border)); border-radius: 14px; box-shadow: 0 16px 50px rgba(0,0,0,.6); opacity: 0; transform: translateY(24px); transition: opacity .45s, transform .45s; pointer-events: none; }
+body.tv #tvcard.on { opacity: 1; transform: none; }
+#tvcard img { height: calc(120px * var(--tvk, 1)); max-width: 26vw; object-fit: contain; border-radius: 8px; flex: none; }
+#tvcard h1 { margin: 0; font: 600 calc(36px * var(--tvk, 1))/1.15 var(--font-title, var(--font-ui)); color: var(--text); text-wrap: balance; } #tvcard h2 { margin: calc(4px * var(--tvk, 1)) 0 0; font: 600 calc(19px * var(--tvk, 1)) var(--font-ui); } #tvcard p { margin: calc(12px * var(--tvk, 1)) 0 0; font: calc(20px * var(--tvk, 1))/1.45 var(--font-ui); color: var(--text2); white-space: pre-wrap; max-height: 42vh; overflow: hidden; }
+body.tv #zoom, body.tv #v3c, body.tv #fs, body.tv #tb, body.tv #tb2 { transition: opacity .4s; }
+body.tv.idle #zoom, body.tv.idle #v3c, body.tv.idle #fs, body.tv.idle:not(.fstools) #tb { opacity: 0; pointer-events: none; } body.tv.idle, body.tv.idle * { cursor: none !important; }
+body.tv .mk > i, body.tv .mk > b, body.tv .tok > i, body.tv .tok > b, body.tv .lbl > span, body.tv .tvping > i, body.tv #sbar { zoom: var(--tvk, 1); }
+body.tv #toast, body.tv #tip { display: none; }
+@media (prefers-reduced-motion: reduce) { .tvping i { animation-duration: 3s; animation-iteration-count: 1; } #tvcard, #tvblank { transition: none !important; } }
+/* edit mode */
+""")
+APPF=os.path.join(HERE,'..','..','map3d','app.html')
+open(APPF,'w',encoding='utf-8',newline='').write(h)   # the same map app, for the table TV
 t=t[:AT]+enc(h)+t[END:]
 # ---- the DM's publish step, saved the way map-data.json already is
 a="    save: w => { _mapMaster = w; mapScheduleSave(); },\n";assert t.count(a)==1

@@ -37,6 +37,8 @@ const LAY = (() => {
     if (DM) h += '<div class="note" style="margin-top:6px">Faded things are hidden from some or all players. Players only ever get what they may see.</div>';
     return h;
   }
+  // everything as it is set now
+  function all() { const o = {}; ['places', 'routes', 'parties', 'regions'].flatMap(keysOf).concat(['places', 'routes', 'regions', 'rnames', 'flags', 'fronts', 'parties', 'pins', 'labels', 'names', 'names3'].map(k => [k, ({ regions: false, rnames: V3.on, names: false, names3: true })[k] ?? true])).forEach(([k, d]) => { o[k] = !!on(k, d); }); return o; }
   const redo = () => { lsSet(KEYP + 'vis_' + MID, viewVis); closePop(); drawAll(); renderSide(); renderTools(); };
   const put = (ks, v) => ks.forEach(k => { viewVis[k] = v; });
   function preset(v) {
@@ -54,7 +56,7 @@ const LAY = (() => {
     if (a === 'lay-open') { open.has(id) ? open.delete(id) : open.add(id); lsSet('aelmap_layopen', [...open]); renderSide(); return true; }
     if (a === 'lay-all') { put(keysOf(id).map(k => k[0]), t.dataset.v === '1'); if (t.dataset.v === '1') viewVis[id] = true; redo(); return true; }
     if (a === 'lay-set') { preset(t.dataset.v); return true; }
-    if (a === 'lay-start') { snap(); const o = M.layerVisibility = M.layerVisibility || {}; ['places', 'routes', 'parties', 'regions'].flatMap(keysOf).concat(['places', 'routes', 'regions', 'rnames', 'flags', 'fronts', 'parties', 'pins', 'labels', 'names', 'names3'].map(k => [k, ({ regions: false, rnames: V3.on, names: false, names3: true })[k] ?? true])).forEach(([k, d]) => { o[k] = !!on(k, d); }); changed({ draw: false }); toast('Players now start with these layers'); return true; }
+    if (a === 'lay-start') { snap(); M.layerVisibility = Object.assign(M.layerVisibility || {}, all()); changed({ draw: false }); toast('Players now start with these layers'); return true; }
     if (a === 't-full') { full(); return true; }
     if (a === 'fs-tools') { document.body.classList.toggle('fstools'); return true; }
     return false;
@@ -70,5 +72,5 @@ const LAY = (() => {
     else if (!v) renderTools();
   };
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && isFull && mode === 'view' && !popAt && $('modal').hidden) full(false); if ((e.key === 'Enter' || e.key === ' ') && e.target.getAttribute && e.target.getAttribute('role') === 'switch') { e.preventDefault(); e.target.click(); } });
-  return { html, act, can, get full() { return isFull; } };
+  return { html, act, can, all, get full() { return isFull; } };
 })();

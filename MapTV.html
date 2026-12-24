@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>Dorenia: table map</title>
+<!-- The world map for a table TV, OBS or Obsidian. It loads only what players may see (chars/_map.json), and the DM's map in the
+     character sheet can steer it (World Map > Layers > TV).
+     Address options:  ?party=<campaign id>   whose map (default: what everyone sees)
+                       &text=1.4              bigger or smaller names and pins (default: from the size of the screen)
+                       &rotate=180            turned round, for a TV lying on the table (90, 180 or 270)
+                       &view=flat             start with the drawn map instead of 3D
+                       &map=aeloria           start on another map -->
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500;600;700&display=swap">
+<style>
+html,body{margin:0;height:100%;background:#0c0a14;overflow:hidden;font-family:Jost,system-ui,sans-serif;color:#e2dcec}
+#f{position:absolute;left:50%;top:50%;border:0;background:#0c0a14;transform:translate(-50%,-50%) rotate(var(--r,0deg));width:100%;height:100%}
+#f.side{width:100vh;height:100vw}
+#msg{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:10px;text-align:center;padding:24px;font-size:22px;transition:opacity .8s;pointer-events:none}
+#msg small{font-size:16px;color:#a79db8;max-width:34em;line-height:1.45}
+#msg.off{opacity:0}
+</style></head><body>
+<div id="msg" role="status"><span id="m1">Unrolling the map…</span><small id="m2"></small></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+<script>
+(() => {
+  const REPO = 'dewwwwwws-stack/dnd-aeloria-wiki', URL_ = 'https://tgwwncymmxjlctjewaxz.supabase.co', KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRnd3duY3ltbXhqbGN0amV3YXh6Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODI4Mjc4NTgsImV4cCI6MjA5ODQwMzg1OH0.h10It-2xif8QzYA3AurIypyhpKhxf-ATmA9EifZv5AQ';   // the public settings every sheet already carries
+  const Q = new URLSearchParams(location.search), $ = i => document.getElementById(i), say = (a, b) => { $('m1').textContent = a; $('m2').textContent = b || ''; $('msg').classList.remove('off'); };
+  const mem = (k, v) => { try { if (v === undefined) return localStorage.getItem('maptv_' + k) || ''; localStorage.setItem('maptv_' + k, v); } catch (e) { return ''; } };
+  let pub = null, party = Q.has('party') ? Q.get('party') : mem('party'), app = null, frame = null, members = {}, stamp = '';
+  // ── the players' map, straight from the repository. No password, no token: it is what every player's sheet reads ──
+  const raw = p => `https://raw.githubusercontent.com/${REPO}/data/${p}`;
+  async function file(p) {
+    try { const r = await fetch(`https://api.github.com/repos/${REPO}/contents/${p}?ref=data`, { headers: { Accept: 'application/vnd.github.raw+json' }, cache: 'no-store' }); if (r.ok) return await r.json(); } catch (e) {}
+    const r = await fetch(raw(p) + '?t=' + Math.floor(Date.now() / 60000)); if (!r.ok) throw new Error('GitHub answered ' + r.status); return r.json();
+  }
+  function world() {
+    const w = JSON.parse(JSON.stringify(pub.base || { order: [], maps: {} })); w.party = Object.assign({}, w.party || {}); const d = party && pub.camps && pub.camps[party];
+    if (d) { Object.entries(d.maps || {}).forEach(([mid, e]) => { if (e.full) { w.maps[mid] = e.full; if (!w.order.includes(mid)) w.order.push(mid); return; } const m = w.maps[mid]; if (!m) return; Object.assign(m.markerCats, e.markerCats || {}); Object.assign(m.routeCats, e.routeCats || {}); ['markers', 'routes', 'regions', 'annotations', 'pins'].forEach(k => { m[k] = (m[k] || []).concat(e[k] || []); }); }); w.party[party] = d.party || {}; }
+    return w;
+  }
+  const fresh = p => { if (!p || !p.base || !p.base.maps) return; const s = JSON.stringify(p); if (s === stamp) return; stamp = s; pub = p; if (app) app.MAP_reload(world()); };
+  // names and portraits for the party tokens
+  async function faces() {
+    try {
+      const l = await (await fetch(`https://api.github.com/repos/${REPO}/contents/chars?ref=data`)).json(), out = {}; if (!Array.isArray(l)) return;
+      await Promise.all(l.filter(f => f.type === 'file' && /^[^_.].*\.json$/.test(f.name) && f.size < 6e5).slice(0, 80).map(async f => { try { const c = await (await fetch(raw(f.path))).json(); if (c && c._campaign && !c.deceased) (out[c._campaign] = out[c._campaign] || []).push({ n: c.charName || c.name || 'A party member', t: String(c.tokenUrl || '').trim() }); } catch (e) {} }));
+      members = out; if (app && app.MAP_refresh) app.MAP_refresh();
+    } catch (e) {}
+  }
+  const LOOK = { '--bg': '#0c0a14', '--bg2': '#15111f', '--bg3': '#211a33', '--border': '#332a47', '--border2': '#514371', '--accent': '#a875e8', '--accent-bg': '#241c34', '--on-accent': '#0f0a18', '--text': '#ece7f4', '--text2': '#c6bdd4', '--text3': '#9a90ad', '--red': '#ff5d75', '--gold': '#d8b45a', '--font-ui': 'Jost, sans-serif', '--font-title': 'Jost, sans-serif', '--font-label': 'Jost, sans-serif', '--font-body': 'Jost, sans-serif' };
+  const text = () => { const t = parseFloat(Q.get('text')); return t > 0 ? Math.min(4, Math.max(.5, t)) : Math.min(3.4, Math.max(.9, Math.min(innerWidth / 1120, innerHeight / 630))); };
+  const paint = () => { if (!frame || !frame.contentDocument) return; const s = frame.contentDocument.documentElement.style; for (const k in LOOK) s.setProperty(k, LOOK[k]); s.setProperty('--tvk', store.textScale = +text().toFixed(2)); };
+  const store = { mode: 'player', viewKey: 'tv', tv: true, flat: Q.get('view') === 'flat', textScale: 1, myCamp: '', canPin: false, world, members: () => members, camps: () => (pub.campInfo || []), pins: () => [], travel: () => ({ can: false }),
+    setParty: p => { if (p === party || (p && !(pub.campInfo || []).some(c => c.id === p))) return; party = p; mem('party', p); if (app) app.MAP_reload(world()); },
+    ready: w => { app = w; paint(); if (w.MAP_full) w.MAP_full(true, 0, 0); if (Q.get('map') && w.MAP_API) w.MAP_API.showMap(Q.get('map')); setTimeout(() => $('msg').classList.add('off'), 900); faces(); live(); } };
+  window._mapFull = () => { const d = document; if (d.fullscreenElement) d.exitFullscreen(); else if (d.documentElement.requestFullscreen) d.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => {}); };
+  // ── live: the DM's edits arrive as they are made, and the DM's map says where to look ──
+  let on = false;
+  function live() {
+    if (on || !window.supabase) return; on = true; const sb = window.supabase.createClient(URL_, KEY);
+    sb.channel('map-updates').on('broadcast', { event: 'map_updated' }, m => { const p = m.payload && m.payload.pub; if (p) fresh(p); else setTimeout(pull, 2500); }).subscribe();
+    const c = sb.channel('map-tv'), here = () => c.send({ type: 'broadcast', event: 'here', payload: {} });
+    c.on('broadcast', { event: 'view' }, m => app && app.MAP_tv && app.MAP_tv.view(m.payload || {})).on('broadcast', { event: 'ping' }, m => app && app.MAP_tv && app.MAP_tv.ping(m.payload || {})).on('broadcast', { event: 'ask' }, here).subscribe(s => { if (s === 'SUBSCRIBED') { here(); setInterval(here, 20000); } });
+  }
+  const pull = () => file('chars/_map.json').then(fresh).catch(() => {});
+  async function start() {
+    const turn = ((Math.round((+Q.get('rotate') || 0) / 90) * 90) % 360 + 360) % 360;
+    try {
+      const [p, a] = await Promise.all([file('chars/_map.json'), fetch('map3d/app.html', { cache: 'no-cache' }).then(r => { if (!r.ok) throw new Error('map3d/app.html: ' + r.status); return r.text(); })]);
+      pub = p; stamp = JSON.stringify(p); if (party && !(pub.campInfo || []).some(c => c.id === party)) party = '';
+      frame = document.createElement('iframe'); frame.id = 'f'; frame.title = 'World map'; frame.allow = 'fullscreen'; frame.style.setProperty('--r', turn + 'deg'); if (turn % 180) frame.classList.add('side'); store.textScale = +text().toFixed(2); frame.__mapStore = store; frame.addEventListener('load', paint);
+      document.body.insertBefore(frame, $('msg')); frame.srcdoc = a;
+    } catch (e) { say("The map couldn't be loaded", (e && e.message ? e.message + '. ' : '') + 'Trying again in a few seconds.'); setTimeout(start, 8000); }
+  }
+  start(); setInterval(pull, 300000); addEventListener('resize', paint);
+  const wake = () => { try { navigator.wakeLock && document.visibilityState === 'visible' && navigator.wakeLock.request('screen').catch(() => {}); } catch (e) {} }; wake(); document.addEventListener('visibilitychange', wake);   // keep the TV awake
+})();
+</script></body></html>
