@@ -26,6 +26,8 @@ The flat map is unchanged and is still what opens first. **Underground**, in the
 
 - **Borders and wars:** in the World Map, **Edit → Take land** annexes, occupies or contests land for a nation (lasso, brush or points). The **Nations** panel
   lists the nations, starts and ends wars (the front line draws itself where the two sides meet) and saves borders to compare or restore.
+- **Layers:** everyone chooses what their own map shows (places, paths, regions, parties and so on, down to a single path or party).
+  **Start players with my layers** sets what players see the first time.
 - **Editing the land:** DMs get a **Terrain** button under **Edit**. It opens `map3d/editor.html`. Drafts are kept in that browser; **Publish** saves
   them to `map3d/edits.json` on `main`, and players see them once GitHub Pages has updated (usually a minute or two).
 - **Everything in `map3d/` is public**, like the rest of this repository. Keep secrets out of what you publish.

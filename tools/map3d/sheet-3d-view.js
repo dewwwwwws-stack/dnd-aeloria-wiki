@@ -94,7 +94,7 @@ const V3 = (() => {
   function drape() { clearTimeout(drapeT); drapeT = setTimeout(drapeNow, 60); }
   function drapeNow() {
     if (!on) return;
-    const show = regionsOn() && !E.isUnder, all = (M.regions || []).filter(r => r.points && r.points.length > 2), R = show ? all : [], O = E.isUnder || !(lv('fronts', true) || mode === 'take') ? [] : all.filter(r => r.occ || r.con), fl = lv('flags', true), key = JSON.stringify([fl, R.map(r => [r.points, r.extra, r.color, r.flag, r.flag && !!flag(r.flag).ok, hidOf(r, null)]), O.map(r => [r.occ, r.con, r.color])]);
+    const show = regionsOn() && !E.isUnder, all = (M.regions || []).filter(r => r.points && r.points.length > 2), R = show ? all.filter(regShown) : [], O = E.isUnder || !(lv('fronts', true) || mode === 'take') ? [] : all.filter(r => r.occ || r.con), fl = lv('flags', true), key = JSON.stringify([fl, R.map(r => [r.points, r.extra, r.color, r.flag, r.flag && !!flag(r.flag).ok, hidOf(r, null)]), O.map(r => [r.occ, r.con, r.color])]);
     if (key === drapeKey) return; drapeKey = key;
     if (!R.length && !O.length) { E.drape(null); return; }
     const n = 2048, c = document.createElement('canvas'), g = c.getContext('2d'), q = n / VP.W; c.width = c.height = n;

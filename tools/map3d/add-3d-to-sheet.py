@@ -258,18 +258,82 @@ r("@media (max-width: 760px) {\n  #side {","""@media (max-width: 760px) {
   #pop .px { top: 8px; right: 10px; font-size: 20px; padding: 8px; }
   #side {""")
 
-r("\nVP.init();\n","\n"+rd('sheet-land.js')+rd('sheet-wars.js')+rd('sheet-3d-view.js')+"\nVP.init();\n")
+r("\nVP.init();\n","\n"+rd('sheet-land.js')+rd('sheet-wars.js')+rd('sheet-layers.js')+rd('sheet-3d-view.js')+"\nVP.init();\n")
 r("  if (a === 't-political') {","  if (a === 't-v3') { if (!V3.on) V3.toggle(); return; }\n  if (a === 't-terrain') { V3.editor(); return; }\n  if (a === 't-political') {")
+# ═══════════ layers for everyone, and full screen
+r("function lv(k, dflt) {\n  if (viewVis[k] !== undefined) return viewVis[k];\n","function lv(k, dflt) {\n  if (viewVis[k] !== undefined) return viewVis[k];\n  if (!DM && M.layerVisibility && M.layerVisibility[k] !== undefined) return M.layerVisibility[k] !== false;   // what the DM starts players with\n")
+r("    const c = mcat(m.cat);\n    if (!lv(m.cat)) return;","    const c = mcat(m.cat);\n    if (!lv('places', true) || !lv(m.cat)) return;")
+r("    if (!lv('route_' + r.cat)) return;\n    const d = ptsPath","    if (!lv('routes', true) || !lv('route_' + r.cat) || !lv('rt_' + r.id, true)) return;\n    const d = ptsPath")
+r("  if (regionsOn()) (M.regions || []).forEach(r => {\n    if (!r.points || r.points.length < 3) return;","  if (regionsOn()) (M.regions || []).forEach(r => {\n    if (!r.points || r.points.length < 3 || !regShown(r)) return;")
+r("const regionsOn = () =>","const regShown = r => lv('rg_' + r.id, true) || ['region', 'border', 'take', 'path'].includes(mode);\nconst regionsOn = () =>")
+r("lv('rnames', V3.on)) (M.regions || []).forEach(r => {\n    if (!r.points || r.points.length < 3) return;","lv('rnames', V3.on)) (M.regions || []).forEach(r => {\n    if (!r.points || r.points.length < 3 || !regShown(r)) return;")
+r("function partyShown(camp) { return DM ? lv('party', true) : (camp === ST.myCamp ? lv('party', true) : lv('party_others', true)); }","function partyShown(camp) { return lv('parties', true) && lv('pt_' + camp, true); }")
+r("  if (k === 'marker') { const m = M.markers.find(x => x.id === id); if (!m) return; if (!lv(m.cat)) {","  const need = (L => { let c = false; L.forEach(([q, d]) => { if (!lv(q, d)) { setLv(q, true); c = true; } }); if (c) { drawAll(); renderSide(); renderTools(); } });\n  if (k === 'marker') need([['places', true]]); if (k === 'route') need([['routes', true], ['rt_' + id, true]]); if (k === 'region') need([['rg_' + id, true]]); if (k === 'party') need([['parties', true], ['pt_' + id, true]]);\n  if (k === 'marker') { const m = M.markers.find(x => x.id === id); if (!m) return; if (!lv(m.cat)) {")
+r("setLv(k, !lv(k, d)); closePop(); drawAll();","""setLv(k, !lv(k, d));
+    if (lv(k, d)) {   // switching one thing on also switches on the kind it belongs to
+      const up = (q, dd) => { if (!lv(q, dd)) setLv(q, true); };
+      if (k.startsWith('rt_')) { const r = M.routes.find(x => 'rt_' + x.id === k); if (r) up('route_' + r.cat); }
+      if (/^(rt_|route_)/.test(k)) up('routes', true); else if (k.startsWith('pt_')) up('parties', true); else if (k.startsWith('rg_') || k === 'rnames' || k === 'flags') up('regions', false); else if ((M.markerCats || {})[k] || k === 'names' || k === 'names3') up('places', true);
+    }
+    closePop(); drawAll();""")
+r("sideTab === 'layers' ? layersHTML() :","sideTab === 'layers' ? LAY.html() :")
+i=h.index("function layersHTML() {");j=h.index("let placeFilter = '';");h=h[:i]+h[j:]
+r("  if (WAR.act(a, id, t)) return;\n","  if (WAR.act(a, id, t) || LAY.act(a, id, t)) return;\n")
+r(" + tbtn('panel', 'panel', 'Panel', sideOpen, 'Layers, places and nations');"," + tbtn('layers', 'layers', 'Layers', sideOpen, 'Choose what the map shows; places and nations are here too') + (LAY.can() ? tbtn('full', 'full', 'Full screen', false, 'The map alone, over everything') : '');")
+r("  cube: '<svg","  layers: '<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linejoin=\"round\"><path d=\"M12 3l9 5-9 5-9-5z\"/><path d=\"M3 12.5l9 5 9-5\"/><path d=\"M3 17l9 5 9-5\"/></svg>',\n  full: '<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7\"/></svg>',\n  small: '<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M20 10h-6V4M14 10l7-7M4 14h6v6M10 14l-7 7\"/></svg>',\n  tools: '<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\"><path d=\"M4 7h16M4 12h16M4 17h16\"/></svg>',\n  cube: '<svg")
+r("role=\"tab\">Nations</button>","role=\"tab\">Nations</button><button class=\"sx\" data-act=\"t-panel\" aria-label=\"Close\">✕</button>")
+r("      <div id=\"sbar\" hidden></div>","      <div id=\"fs\" class=\"vp-nopan\"></div>\n      <div id=\"sbar\" hidden></div>")
+r("\nVP.init();\n","\n$('fs').innerHTML = `<button data-act=\"fs-tools\" aria-label=\"Tools\" title=\"Tools\">${ICON.tools}</button><button data-act=\"t-layers\" aria-label=\"Layers\" title=\"Layers\">${ICON.layers}</button><button data-act=\"t-full\" aria-label=\"Leave full screen\" title=\"Leave full screen\">${ICON.small}</button>`;\nVP.init();\n")
+r("/* nations and wars */","""/* layers */
+.lk { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 6px; padding: 10px 14px 6px; }
+.lk button { min-height: 36px; padding: 6px 4px; border-radius: 8px; border: 1px solid var(--border2, var(--border)); background: none; color: var(--text3); font: 500 12.5px var(--font-ui); cursor: pointer; text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--text3) 60%, transparent); }
+.lk button[aria-pressed=true] { background: color-mix(in srgb, var(--accent) 24%, var(--bg3)); border-color: var(--accent); color: var(--text); text-decoration: none; }
+.lk button:focus-visible, .lp button:focus-visible, .lgt:focus-visible, .lr:focus-visible, #fs button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.lp { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; padding: 2px 14px 10px; font: 12px var(--font-ui); color: var(--text3); border-bottom: 1px solid var(--border); }
+.lp button { background: none; border: 0; padding: 5px 0; color: var(--accent); font: 500 12.5px var(--font-ui); cursor: pointer; }
+.lp button:hover { text-decoration: underline; }
+.lg { border-bottom: 1px solid var(--border); }
+.lgh { display: flex; align-items: center; gap: 6px; padding-right: 14px; }
+.lgt { flex: 1; display: flex; align-items: center; gap: 8px; min-height: 42px; padding: 4px 0 4px 14px; background: none; border: 0; color: var(--text); font: 600 13px var(--font-ui); text-align: left; cursor: pointer; }
+.lgt i { font-style: normal; width: 10px; color: var(--text3); font-size: 11px; }
+.lgt small { margin-left: auto; font-weight: 400; font-size: 11px; color: var(--text3); }
+.lr.sub { padding-left: 46px; font-size: 12.5px; }
+.lr.dim { opacity: .5; }
+.sx { background: none; border: 0; color: var(--text3); font-size: 15px; padding: 0 14px; cursor: pointer; }
+.sx:hover { color: var(--text); }
+/* full screen: the map alone, with three small buttons */
+#fs { display: none; position: absolute; right: 10px; top: calc(10px + var(--st, 0px)); z-index: 23; flex-direction: column; gap: 6px; }
+body.full #fs { display: flex; }
+#fs button { width: 40px; height: 40px; display: grid; place-content: center; border-radius: 10px; border: 1px solid var(--border2, var(--border)); background: color-mix(in srgb, var(--bg2) 88%, transparent); color: var(--text); cursor: pointer; box-shadow: 0 2px 8px rgba(0,0,0,.35); }
+#fs button svg { width: 19px; height: 19px; }
+body.full:not(.fstools) #tb, body.full:not(.fstools) #tb2 { display: none; }
+body.full:not(.fstools) #vp { --st: var(--sat, 0px); }
+body.full.fstools #tb { padding-top: calc(6px + var(--sat, 0px)); }
+body.full.fstools [data-act=fs-tools] { background: var(--accent); color: var(--on-accent, #fff); }
+body.full #zoom { top: calc(10px + var(--st, 0px)); } body.full #v3c { top: calc(118px + var(--st, 0px)); } body.full #hud { top: calc(10px + var(--st, 0px)); }
+body.full #sbar { bottom: calc(12px + var(--sab, 0px)); } body.full #meas { bottom: calc(14px + var(--sab, 0px)); }
+body.full #side { padding-top: var(--sat, 0px); padding-bottom: var(--sab, 0px); }
+/* nations and wars */""")
+r("  #side { position: absolute; right: 0; top: 0; bottom: 0; width: min(320px, 88vw); z-index: 28; box-shadow: -8px 0 30px rgba(0,0,0,.45); }","""  /* the panel is a sheet along the bottom, so the map stays in view while layers change */
+  #side { position: absolute; left: 0; right: 0; bottom: 0; top: auto; width: auto; height: min(56%, 460px); z-index: 28; border-left: 0; border-top: 1px solid var(--border2, var(--border)); border-radius: 14px 14px 0 0; overflow: hidden; box-shadow: 0 -8px 30px rgba(0,0,0,.45); }
+  body.full #side { padding-top: 0; }
+  .lr { min-height: 42px; }
+  body.full #v3c { top: calc(10px + var(--st, 0px)); right: 58px; }
+  body.full #hud.wide { top: auto; bottom: calc(8px + var(--sab, 0px)); }
+  body.full .popa #pop { padding-bottom: var(--sab, 0px); }""")
 t=t[:AT]+enc(h)+t[END:]
 # ---- the DM's publish step, saved the way map-data.json already is
 a="    save: w => { _mapMaster = w; mapScheduleSave(); },\n";assert t.count(a)==1
 t=t.replace(a,a+"    // the terrain editor's published land (map3d/edits.json on main: everyone can read it)\n    publish3d: async j => { const f = 'map3d/edits.json', sha = await GH.getFileShaAtPath(f, 'main'); await GH.putBinaryFile(f, btoa(unescape(encodeURIComponent(JSON.stringify(j)))), sha, 'main'); },\n")
+LVA="    Object.entries(m.layerVisibility || {}).forEach(([k, v]) => { if (mc[k] || (k.startsWith('route_') && rc[k.slice(6)])) lv[k] = v; });"
+LVB=LVA.replace("rc[k.slice(6)])) lv","rc[k.slice(6)]) || (!wiki && (/^(places|names3?|routes|regions|rnames|flags|fronts|parties|pins|labels|pt_.+)$/.test(k) || (m.routes || []).some(r => 'rt_' + r.id === k && sees(r)) || (m.regions || []).some(r => 'rg_' + r.id === k && sees(r))))) lv")
+assert t.count(LVA)==1 and LVA!=LVB;t=t.replace(LVA,LVB)
 a="window._dmInlineFull = _dmInlineFull;\n";assert t.count(a)==1
 PH=rd('sheet-phone.js');t=t.replace(a,a+PH)
-# the only things that may differ are the map app's own line, the phone fix and the two lines added to the DM's store
+# the only things that may differ are the map app's own line, the phone and full-screen code, the line that sends players their starting layers, and the two lines added to the DM's store
 def outside(x):
   L=x.split('\n');k=[n for n,l in enumerate(L) if l.startswith('const MAP_APP_HTML = ')];assert len(k)==1,'map app line';L[k[0]]='';return L
-A_,B_=outside(ORIG),outside(t);P_=PH.rstrip('\n').split('\n');x_=P_+[l for l in B_ if "the terrain editor's published land" in l or l.lstrip().startswith('publish3d: async')]
+A_,B_=outside(ORIG.replace(LVA,LVB)),outside(t);P_=PH.rstrip('\n').split('\n');x_=P_+[l for l in B_ if "the terrain editor's published land" in l or l.lstrip().startswith('publish3d: async')]
 assert len(x_)==2+len(P_) and len(B_)==len(A_)+len(x_) and [l for l in B_ if l not in x_]==[l for l in A_ if l not in x_],'the sheet outside the map would change: stopped, nothing written'
 l_=next(l for l in t.split('\n') if l.startswith('const MAP_APP_HTML = '));assert json.loads(l_[len('const MAP_APP_HTML = '):].rstrip('\r').rstrip(';').replace('<\\/','</'))==h,'map app did not survive'
 print('checked: nothing else in the sheet changes')
