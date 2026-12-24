@@ -5,7 +5,7 @@
 import json,sys,os
 HERE=os.path.dirname(os.path.abspath(__file__))
 SRC,DST=sys.argv[1:3];t=open(SRC,encoding='utf-8',newline='').read()
-i=t.index('const MAP_APP_HTML = ')+len('const MAP_APP_HTML = ');j=t.index('\n',i);lit=t[i:j].rstrip('\r').rstrip(';');h=json.loads(lit.replace('<\\/','</'))
+i=t.index('const MAP_APP_HTML = ')+len('const MAP_APP_HTML = ');j=t.index('\n',i);lit=t[i:j].rstrip('\r').rstrip(';');ORIG,AT,END=t,i,i+len(lit);h=json.loads(lit.replace('<\\/','</'))
 enc=lambda x:json.dumps(x,ensure_ascii=True).replace('</','<\\/')
 if 'const V3 = (() =>' in h: sys.exit('This sheet already has the 3D view.')
 same=enc(h)==lit;print('re-encodes the same:',same)
@@ -243,6 +243,9 @@ body.v3ug .tg:not(.tg-map) { display: none; }
 
 #zoom { position: absolute;""")
 r("@media (max-width: 760px) {\n  #side {","""@media (max-width: 760px) {
+  #tb { gap: 6px; padding: 6px 8px; }
+  #tools-main { order: 1; } #tools-side { order: 2; } #map-sel { order: 3; flex: 0 1 132px; min-width: 0; } #crumb { order: 4; } #app #srch { order: 5; flex: 1 1 120px; min-width: 110px; max-width: none; }
+  #crumb .btn, #crumb .tb { max-width: 104px; overflow: hidden; }
   #tb2 { flex-wrap: nowrap; overflow-x: auto; gap: 14px; scrollbar-width: none; }
   #tb2 .tb .tl { display: inline; }
   .tg { flex-wrap: nowrap; flex: none; }
@@ -257,8 +260,17 @@ r("@media (max-width: 760px) {\n  #side {","""@media (max-width: 760px) {
 
 r("\nVP.init();\n","\n"+rd('sheet-land.js')+rd('sheet-wars.js')+rd('sheet-3d-view.js')+"\nVP.init();\n")
 r("  if (a === 't-political') {","  if (a === 't-v3') { if (!V3.on) V3.toggle(); return; }\n  if (a === 't-terrain') { V3.editor(); return; }\n  if (a === 't-political') {")
-t=t[:i]+enc(h)+t[i+len(lit):]
+t=t[:AT]+enc(h)+t[END:]
 # ---- the DM's publish step, saved the way map-data.json already is
 a="    save: w => { _mapMaster = w; mapScheduleSave(); },\n";assert t.count(a)==1
 t=t.replace(a,a+"    // the terrain editor's published land (map3d/edits.json on main: everyone can read it)\n    publish3d: async j => { const f = 'map3d/edits.json', sha = await GH.getFileShaAtPath(f, 'main'); await GH.putBinaryFile(f, btoa(unescape(encodeURIComponent(JSON.stringify(j)))), sha, 'main'); },\n")
+a="window._dmInlineFull = _dmInlineFull;\n";assert t.count(a)==1
+PH=rd('sheet-phone.js');t=t.replace(a,a+PH)
+# the only things that may differ are the map app's own line, the phone fix and the two lines added to the DM's store
+def outside(x):
+  L=x.split('\n');k=[n for n,l in enumerate(L) if l.startswith('const MAP_APP_HTML = ')];assert len(k)==1,'map app line';L[k[0]]='';return L
+A_,B_=outside(ORIG),outside(t);P_=PH.rstrip('\n').split('\n');x_=P_+[l for l in B_ if "the terrain editor's published land" in l or l.lstrip().startswith('publish3d: async')]
+assert len(x_)==2+len(P_) and len(B_)==len(A_)+len(x_) and [l for l in B_ if l not in x_]==[l for l in A_ if l not in x_],'the sheet outside the map would change: stopped, nothing written'
+l_=next(l for l in t.split('\n') if l.startswith('const MAP_APP_HTML = '));assert json.loads(l_[len('const MAP_APP_HTML = '):].rstrip('\r').rstrip(';').replace('<\\/','</'))==h,'map app did not survive'
+print('checked: nothing else in the sheet changes')
 open(DST,'w',encoding='utf-8',newline='').write(t);print('written',len(t))
