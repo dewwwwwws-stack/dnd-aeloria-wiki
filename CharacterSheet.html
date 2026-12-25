@@ -3651,7 +3651,7 @@ body.preview-readonly #mi-detail-edit-row * {
             <div style="margin-bottom:10px">
               <div style="cursor:pointer;display:flex;align-items:center;justify-content:space-between"
                 onclick="toggleMagicItemBrowser()">
-                <span style="font-family:var(--font-ui);font-size:10px;color:var(--text2);letter-spacing:.5px">BROWSE MAGIC ITEMS</span>
+                <span style="font-family:var(--font-ui);font-size:10px;color:var(--text2);letter-spacing:.5px">Browse magic items</span>
                 <span id="mi-browser-toggle" style="font-size:10px;color:var(--accent)">📚 Open library</span>
               </div>
               <div id="mi-browser-body" style="display:none;margin-top:8px">
@@ -14451,6 +14451,9 @@ window.sheetPref = sheetPref; window.setSheetPref = setSheetPref; window.onSheet
 
 const _pageScrollPos = {};
 
+// a rarity as a short badge (the first four letters gave VERY, LEGE and UNCO)
+function rarityBadge(r) { return ({ common: 'COMMON', uncommon: 'UNCOM', rare: 'RARE', 'very rare': 'V. RARE', legendary: 'LEGEND', artifact: 'ARTIF' })[String(r || '').toLowerCase()] || String(r || 'ITEM').slice(0, 7).toUpperCase(); }
+
 function switchPage(page) {
   // Save current scroll position
   const contentEl = document.getElementById('content');
@@ -15176,7 +15179,7 @@ function buildDMInventoryHTML(c, charId) {
       });
     } else {
       magicRows.push({
-        badge: (effRarity||'ITEM').slice(0,4).toUpperCase(), color: rarityColor,
+        badge: rarityBadge(effRarity), color: rarityColor,
         name: getItemDisplayName(item),
         sub: attuneSub,
         weight: '', onEdit, imgKey: item.key, onEvolve: (typeof evoOpen === 'function') ? `evoOpen('${charId}','${charName}',${idx})` : null,
@@ -21159,7 +21162,7 @@ function _offerDraftRestore() {
   bar.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:calc(' + (document.documentElement.classList.contains('m-ui') ? 84 : 16) + 'px + env(safe-area-inset-bottom));z-index:10060;max-width:min(560px,calc(100vw - 24px));width:max-content;display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;padding:12px 14px;border-radius:12px;border:1px solid var(--gold,#c9a64a);background:var(--bg2);color:var(--text);font-family:var(--font-ui);font-size:13px;line-height:1.4;box-shadow:0 10px 30px rgba(0,0,0,.45)';
   const b = 'height:34px;padding:0 14px;border-radius:17px;font:inherit;font-weight:600;cursor:pointer;';
   bar.innerHTML = `<span style="flex:1 1 240px">Changes made on this device at <b>${at}</b> didn't reach GitHub. Put them back?</span>
-    <button type="button" data-a="restore" style="${b}border:1px solid var(--accent);background:var(--accent);color:var(--bg)">Restore</button>
+    <button type="button" data-a="restore" style="${b}border:1px solid var(--accent);background:var(--accent);color:var(--on-accent,#fff)">Restore</button>
     <button type="button" data-a="discard" style="${b}border:1px solid var(--border);background:none;color:var(--text2)">Discard</button>`;
   bar.addEventListener('click', ev => {
     const a = ev.target.closest('button')?.dataset.a; if (!a) return;
@@ -21399,7 +21402,7 @@ function updateCharSummary() {
   const parts = [
     `<strong>${stripNameMarkup(c.charName||'-').replace(/&/g,'&amp;')}</strong>`,
     classSummary ? `<span class="sum-sep"> · </span>${classSummary}` : '',
-    ` <span style="color:#7a7a82;font-size:10px">[Lv ${totalLv}]</span>`,
+    classes.length > 1 ? ` <span style="color:var(--text3);font-size:12px">(level ${totalLv})</span>` : '',
     (() => {
       if (!c.race) return '';
       const raceDisp = PHB_RACES[c.race]?.name || c.race;
@@ -25614,6 +25617,8 @@ const CLASS_ARMOR_TRAINING = {
 // grant, same first-class-vs-multiclass split as isWeaponProficient().
 function isArmorProficient(armorType) {
   if (typeof _feArmourProf === 'function' && _feArmourProf(armorType)) return true;   // feats (Heavily Armored...)
+  // the sheet's own list, which includes training from a class choice (Druid Warden, Cleric Protector), a subclass or a box ticked by hand
+  if (currentChar?.weaponArmorProfs?.[armorType === 'shield' ? 'shields' : armorType + '_armor']) return true;
   const classes = typeof getAllClasses === 'function' ? getAllClasses() : [];
   return classes.some((entry, i) => {
     const cls = (entry.class || '').toLowerCase();
@@ -30369,6 +30374,10 @@ function calcMulticlassHPMax(method) {
 function exhaustionD20Penalty() {
   return (parseInt(currentChar?.exhaustion) || 0) * 2;
 }
+
+// what exhaustion and drunkenness take off a spell attack: every place that shows or rolls one uses this
+function spellAtkPenalty() { try { return exhaustionD20Penalty() + getDrunkennessAttackPenalty(); } catch (e) { return 0; } }
+window.spellAtkPenalty = spellAtkPenalty;
 
 // Drunkenness (see the Drunkenness Level table) - unlike Exhaustion's flat
 // penalty to every D20 Test, Drunkenness only penalizes specific
@@ -45943,7 +45952,7 @@ function renderUnifiedInventory() {
         sub = [attuneSub, `Contains: ${capStr}`].filter(Boolean).join(' · ');
       }
       magicRows.push({
-        badge: (effRarity || 'ITEM').slice(0,4).toUpperCase(), badgeColor: RARITY_COLOURS[effRarity] || 'var(--gold)',
+        badge: rarityBadge(effRarity), badgeColor: RARITY_COLOURS[effRarity] || 'var(--gold)',
         name: getItemDisplayName(item),
         qty, weight: rowWeight,
         sub,
@@ -72144,8 +72153,8 @@ function _qpSpellStat(r, ownerCls) {
   try {
     const abs = getAbilities(), prof = getProf();
     const mk = (ab, who) => { if (!ab) return null; ab = String(ab).toLowerCase(); const m = abilityMod(abs[ab] ?? 10);
-      return { ab, who, dc: 8 + prof + m + ((typeof getSpellDCBonus === 'function' && getSpellDCBonus()) || 0), atk: prof + m + ((typeof getSpellAtkBonus === 'function' && getSpellAtkBonus()) || 0) }; };
-    if (r.fixedDC || r.fixedAtk) return { ab: '', who: r.label || 'Item', dc: r.fixedDC ?? null, atk: r.fixedAtk ?? null };
+      return { ab, who, dc: 8 + prof + m + ((typeof getSpellDCBonus === 'function' && getSpellDCBonus()) || 0), atk: prof + m + ((typeof getSpellAtkBonus === 'function' && getSpellAtkBonus()) || 0) - spellAtkPenalty() }; };
+    if (r.fixedDC || r.fixedAtk) return { ab: '', who: r.label || 'Item', dc: r.fixedDC ?? null, atk: r.fixedAtk != null ? r.fixedAtk - spellAtkPenalty() : null };
     const classes = typeof getAllSpellcastingClasses === 'function' ? getAllSpellcastingClasses() : [];
     if (r.source === 'race') { const rs = typeof calcRacialSpellStats === 'function' ? calcRacialSpellStats() : null; return rs?.ability ? mk(rs.ability, 'Racial') : null; }
     if (r.source === 'feat' || r.pipType === 'feat-spell') {
@@ -72374,7 +72383,7 @@ function renderQuickPlay() {
 
   // 3-4. HP, movement, AC
   const hp = `<div class="qp-hp"><span class="qp-big">${c.hp_current ?? 0}</span><span class="qp-dim"> / ${c.hp_max}</span>${c.hp_temp ? ` <span class="qp-temp">+${c.hp_temp} temp</span>` : ''}</div>
-    <div class="qp-hprow"><input id="qp-hp-amt" type="number" min="0" class="info-input" placeholder="amount" style="width:80px">
+    <div class="qp-hprow"><input id="qp-hp-amt" type="number" min="0" class="info-input" placeholder="0" aria-label="Amount" style="width:80px">
       <button class="tbtn" onclick="qpHP('dmg')">Take damage</button><button class="tbtn" onclick="qpHP('heal')">Heal</button><button class="tbtn" onclick="qpHP('temp')">Temp HP</button></div>`;
   const init = (document.getElementById('disp-init')?.innerText || '').trim();
   const speedTxt = (document.getElementById('disp-speed')?.innerText || c.speed || '').toString().trim();
@@ -72386,7 +72395,7 @@ function renderQuickPlay() {
       ${fxDefs.filter(([id]) => { try { return isEffectActive(id); } catch (e) { return false; } }).map(([id, def]) => def.desc ? `<div class="qp-note"><b>${_qpE(def.label)}:</b> ${_qpE(def.desc)}</div>` : '').join('')}</div>`;
   const move = `<div class="qp-stats">
       <div class="qp-stat"><div class="qp-sl">Armor Class</div><div class="qp-big">${ac.total}</div></div>
-      <div class="qp-stat"><div class="qp-sl">Speed</div><div class="qp-big">${_qpE(speedTxt)}</div><div class="qp-dim">${speedNote ? _qpE(speedNote) : 'feet per turn'}</div></div>
+      <div class="qp-stat"><div class="qp-sl">Speed</div><div class="qp-big">${_qpE((speedTxt.match(/^\d+/) || [speedTxt])[0])}</div><div class="qp-dim">${speedNote ? _qpE(speedNote) : _qpE(speedTxt.replace(/^\d+\s*(ft\.?)?\s*/i, '').replace(/^\((.*)\)$/, '$1')) || 'feet per turn'}</div></div>
       <div class="qp-stat"><div class="qp-sl">Initiative</div><div class="qp-big">${_qpE(init)}</div><div class="qp-dim">${Q.champion ? 'roll with Advantage' : ''}</div></div>
     </div>${fxRow}`;
 
@@ -72533,7 +72542,7 @@ function renderQuickPlay() {
   try {
     const sc = typeof getAllSpellcastingClasses === 'function' ? getAllSpellcastingClasses() : [];
     casterLine = sc.map(x => { const m = abilityMod(Q.abs[x.ability] ?? 10);
-      return `<span class="qp-chip prof">${_qpE(x.cls.charAt(0).toUpperCase() + x.cls.slice(1))} spells: save DC <b>${8 + Q.prof + m + (getSpellDCBonus() || 0)}</b> \u00b7 <b>${_qpSign(Q.prof + m + (getSpellAtkBonus() || 0))}</b> to hit</span>`; }).join(' ');
+      return `<span class="qp-chip prof">${_qpE(x.cls.charAt(0).toUpperCase() + x.cls.slice(1))} spells: save DC <b>${8 + Q.prof + m + (getSpellDCBonus() || 0)}</b> \u00b7 <b>${_qpSign(Q.prof + m + (getSpellAtkBonus() || 0) - spellAtkPenalty())}</b> to hit</span>`; }).join(' ');
     if (casterLine) casterLine = `<div class="qp-chips" style="margin-bottom:6px">${casterLine}</div>`;
   } catch (e) {}
   let stored = '';
@@ -72845,7 +72854,7 @@ window.qpJump = qpJump;
     background:var(--bg);border-bottom:1px solid var(--border);padding:8px 2px;margin:-4px 0 0}
   .qp-bar::-webkit-scrollbar{display:none}
   .qp-bar a,.qp-bar span{flex-shrink:0;white-space:nowrap;padding:6px 10px;border-radius:14px;background:var(--bg3);color:var(--text2);font-size:12px;text-decoration:none}
-  .qp-bar a:active{background:var(--accent);color:var(--bg)}
+  .qp-bar a:active{background:var(--accent);color:var(--on-accent,#fff)}
   .qp-bar-hp,.qp-bar-ac{color:var(--text)!important;border:1px solid var(--accent)}
   #qp-body{font-family:var(--font-ui);font-size:13px;color:var(--text);max-width:none;margin:0 auto;display:flex;flex-direction:column;gap:12px}
   /* One column, top to bottom, at every window width. The wrappers stay
@@ -72882,7 +72891,7 @@ window.qpJump = qpJump;
   .qp-item{padding:8px 0;border-bottom:1px solid var(--border)}.qp-item:last-child{border-bottom:none}
   .qp-name{font-weight:700;font-size:14px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
   .qp-text{color:var(--text2);line-height:1.5;margin-top:3px}
-  .qp-badge{background:var(--accent);color:var(--bg);border-radius:10px;padding:1px 8px;font-size:12px}
+  .qp-badge{background:var(--accent);color:var(--on-accent,#fff);border-radius:10px;padding:1px 8px;font-size:12px}
   .qp-ul{margin:4px 0 0 18px;padding:0}.qp-ul li{margin:2px 0}
   .qp-calc{background:var(--bg3);border-radius:var(--radius,8px);padding:10px;margin:6px 0 4px}
   .qp-table{width:100%;border-collapse:collapse;margin-top:6px}.qp-table th{font-family:var(--font-label);font-size:9px;letter-spacing:.08em;text-transform:uppercase;color:var(--text3);text-align:left;padding:4px}
@@ -77573,16 +77582,18 @@ const THEME_PACK_2 = [{"key": "ember", "label": "Ember", "swatch": "#f08a3c"}, {
 //   - To make Classic the default again: change SHEET_LOOK_DEFAULT below.
 //   - To remove the experiment entirely: delete this one <script> block.
 // ═══════════════════════════════════════════════════════════════════════
-const SHEET_LOOK_DEFAULT = 'square';   // 'square' (Quick Play look, squared), 'qp' (Quick Play look, rounded) or 'classic'
-function getSheetLook() { const v = sheetPref('look'); return ['classic', 'qp', 'square'].includes(v) ? v : SHEET_LOOK_DEFAULT; }
+const SHEET_LOOK_DEFAULT = 'new';   // 'new' (the 2027 redesign, step 95), 'square' (Quick Play look, squared), 'qp' (Quick Play look, rounded) or 'classic'
+function getSheetLook() { const v = sheetPref('look'); return ['new', 'classic', 'qp', 'square'].includes(v) ? v : SHEET_LOOK_DEFAULT; }
 function applySheetLook() {
   document.body.classList.toggle('qp-look', getSheetLook() !== 'classic');
   document.body.classList.toggle('qp-square', getSheetLook() === 'square');
+  document.body.classList.toggle('ui-new', getSheetLook() === 'new');
+  try { if (window.uiApply) uiApply(); } catch (e) { console.warn('[new look]', e); }
   document.querySelectorAll('#sheet-look-row [data-look]').forEach(b => b.classList.toggle('on', b.dataset.look === getSheetLook()));
   try { if (typeof qpPinBar === 'function') qpPinBar(); } catch (e) {}
 }
 onSheetPrefsChange(applySheetLook);
-function setSheetLook(v) { setSheetPref('look', ['classic', 'qp', 'square'].includes(v) ? v : SHEET_LOOK_DEFAULT); applySheetLook();
+function setSheetLook(v) { setSheetPref('look', ['new', 'classic', 'qp', 'square'].includes(v) ? v : SHEET_LOOK_DEFAULT); applySheetLook();
   try { if (typeof populateFeaturesTab === 'function' && currentChar) populateFeaturesTab(); } catch (e) {} }
 // Features tab, Quick Play look only: each class progression table folds
 // away behind a one-line summary of the character's current level, so the
@@ -77837,7 +77848,7 @@ body.qp-square .modal-close:hover{border-color:var(--red)}
 /* the Sheet style switch itself */
 #sheet-look-row{border-top:1px solid var(--border);margin-top:10px;padding-top:8px}
 #sheet-look-row .lbl{font-family:var(--font-ui);font-size:9px;letter-spacing:.5px;text-transform:uppercase;color:var(--text3);margin-bottom:6px}
-#sheet-look-row .opts{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px}
+#sheet-look-row .opts{display:grid;grid-template-columns:1fr 1fr;gap:6px}
 #sheet-look-row button{min-height:32px;padding:5px 8px;border:1px solid var(--border);border-radius:14px;background:var(--bg3);color:var(--text2);font-family:var(--font-ui);font-size:11px;cursor:pointer}
 #sheet-look-row button.on{border-color:var(--accent);color:var(--accent);font-weight:700}
 @container sheet (max-width:820px) {
@@ -77849,7 +77860,7 @@ body.qp-square .modal-close:hover{border-color:var(--red)}
   const panel = document.getElementById('theme-picker-panel');
   if (panel && !document.getElementById('sheet-look-row')) {
     const row = document.createElement('div'); row.id = 'sheet-look-row';
-    row.innerHTML = `<div class="lbl">Sheet style (this device)</div><div class="opts"><button data-look="square" onclick="setSheetLook('square')">Square</button><button data-look="qp" onclick="setSheetLook('qp')">Rounded</button><button data-look="classic" onclick="setSheetLook('classic')">Classic</button></div>`;
+    row.innerHTML = `<div class="lbl">Sheet style</div><div class="opts"><button data-look="new" onclick="setSheetLook('new')">New</button><button data-look="square" onclick="setSheetLook('square')">Square</button><button data-look="qp" onclick="setSheetLook('qp')">Rounded</button><button data-look="classic" onclick="setSheetLook('classic')">Classic</button></div>`;
     panel.appendChild(row);
   }
   // fold the progression tables whenever the Features tab is (re)built
@@ -78514,7 +78525,7 @@ function renderScrollsSpellPanel() {
     anchor.insertAdjacentElement('afterend', el);
   }
   list.sort((a, b) => a.level - b.level || a.spell.name.localeCompare(b.spell.name));
-  el.innerHTML = `<div style="font-family:var(--font-label);letter-spacing:1px;font-size:11px;margin-bottom:4px">SPELL SCROLLS <span style="color:var(--text3);letter-spacing:0;font-family:var(--font-ui)">· the scroll's own save DC and attack bonus · used up when read</span></div>`
+  el.innerHTML = `<div style="font-family:var(--font-label);letter-spacing:1px;font-size:11px;margin-bottom:4px">Spell Scrolls <span style="color:var(--text3);letter-spacing:0;font-family:var(--font-ui)">· the scroll's own save DC and attack bonus · used up when read</span></div>`
     + list.map((i, n) => _scRowHtml(i, { first: n === 0 })).join('');
 }
 window.renderScrollsSpellPanel = renderScrollsSpellPanel;
@@ -78918,10 +78929,10 @@ window.renderScrollsSpellPanel = renderScrollsSpellPanel;
   // pages that have a place in the bottom bar; everything else is reached from More
   const PAGE_TAB = { quickplay: 'play', 'm-spells': 'spells', 'm-bag': 'bag', 'm-char': 'char', 'm-more': 'more', 'm-allies': 'allies' };
   // full pages opened from a tab: which tab they belong to, and what the back bar says
-  const SUB_PARENT = { main: 'm-char', spells: 'm-spells', inventory: 'm-bag', companion: 'm-allies', summon: 'm-allies', horde: 'm-allies', wildshape: 'm-allies', forms: 'm-allies' };
+  const SUB_PARENT = { main: 'm-char', spells: 'm-spells', inventory: 'm-bag', companion: 'm-allies', summon: 'm-allies', horde: 'm-allies', wildshape: 'm-allies', titan: 'm-allies', forms: 'm-allies' };
   const PARENT_NAME = { 'm-char': 'Character', 'm-spells': 'Spells', 'm-bag': 'Bag', quickplay: 'Play', 'm-more': 'More', 'm-allies': 'Summons' };
   const SUB_TITLES = { features: 'Features', tables: 'Tables', background: 'Background', feats: 'Feats', companion: 'Companion', summon: 'Summons', horde: 'Horde', ship: 'Ship',
-    wildshape: 'Wild Shape', forms: 'Forms', calendar: 'Aelorian Calendar', worldmap: 'World Map', 'party-overview': 'Parties', dm: 'DM panel', spells: 'All spells', inventory: 'Inventory', main: 'Full sheet' };
+    wildshape: 'Wild Shape', titan: 'Titan Forms', forms: 'Forms', calendar: 'Aelorian Calendar', worldmap: 'World Map', 'party-overview': 'Parties', dm: 'DM panel', spells: 'All spells', inventory: 'Inventory', main: 'Full sheet' };
 
   const ICON = {
     play: '<path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z"/>',
@@ -79119,7 +79130,7 @@ html.m-ui #m-backdrop.on { display: block; position: fixed; inset: 0; z-index: 1
       </div>
       <div class="m-r2">
         <button class="m-hp" onclick="mOpenHP()" aria-label="Hit points ${cur} of ${max}. Change hit points">
-          <span class="m-hpl"><span class="m-k">HP</span><span class="m-hpv">${cur}</span><span class="m-hpm">/ ${max}</span>${tmp ? `<span class="m-tmp">+${tmp} temp</span>` : ''}</span>
+          <span class="m-hpl"><span class="m-k">HP</span><span class="m-hpv">${cur}</span><span class="m-hpm">/ ${max}</span>${tmp ? `<span class="m-tmp" title="${tmp} temporary hit points">+${tmp}</span>` : ''}</span>
           <span class="m-bar"><span style="width:${pct}%;background:${hpColour(cur, max)}"></span></span>
         </button>
         <div class="m-st"><span class="m-k">AC</span><span class="m-sv">${esc(ac)}</span></div>
@@ -79656,7 +79667,7 @@ html.m-ui #qp-body .qp-table { width: 100%; }
       (typeof getAllSpellcastingClasses === 'function' ? getAllSpellcastingClasses() : []).forEach(x => {
         const m = abilityMod(Q.abs[x.ability] ?? 10);
         const nm = x.cls.charAt(0).toUpperCase() + x.cls.slice(1);
-        tiles += `<div class="m-tile"><span class="m-k">${esc(nm)} DC</span><span class="m-v">${8 + Q.prof + m + (getSpellDCBonus() || 0)}</span></div><div class="m-tile"><span class="m-k">${esc(nm)} attack</span><span class="m-v">${_qpSign(Q.prof + m + (getSpellAtkBonus() || 0))}</span></div>`;
+        tiles += `<div class="m-tile"><span class="m-k">${esc(nm)} DC</span><span class="m-v">${8 + Q.prof + m + (getSpellDCBonus() || 0)}</span></div><div class="m-tile"><span class="m-k">${esc(nm)} attack</span><span class="m-v">${_qpSign(Q.prof + m + (getSpellAtkBonus() || 0) - spellAtkPenalty())}</span></div>`;
       });
     } catch (e) {}
     const slotRow = (label, sub, max, left, fn) => `<div class="m-li" style="cursor:default"><span class="m-lt"><span class="m-ln">${label}</span><span class="m-lm">${left} of ${max} left${sub}</span></span>
@@ -80954,10 +80965,10 @@ html.m-ui body.preview-readonly [data-m-view-input] { cursor: text !important; }
     el = t.closest('.ability-row');
     if (el && t.closest('.ability-mod, .ability-label')) {
       const m = el.querySelector('.ability-mod'); const key = (m?.id || '').replace('mod-', '');
-      return { expr: '1d20' + sign(num(m?.textContent)).replace('−', '-'), opt: { test: true, kind: 'check', label: (ABN[key] || cleanName(el.querySelector('.ability-label'))) + ' check', guidance: true } };
+      return { expr: '1d20' + sign(num(m?.textContent) - (exhaustionD20Penalty() || 0)).replace('−', '-'), opt: { test: true, kind: 'check', label: (ABN[key] || cleanName(el.querySelector('.ability-label'))) + ' check', guidance: true } };
     }
     // initiative
-    if (t.closest('#m-top .m-init')) { const d = document.getElementById('disp-init'); const a = advFrom(d?.parentElement); return { expr: '1d20' + sign(num(t.closest('.m-init').querySelector('.m-sv')?.textContent)).replace('−', '-'), opt: { test: true, kind: 'check', label: 'Initiative', rowAdv: a.adv } }; }
+    if (t.closest(':is(#m-top,#ui-band) .m-init')) { const d = document.getElementById('disp-init'); const a = advFrom(d?.parentElement); return { expr: '1d20' + sign(num(t.closest('.m-init').querySelector('.m-sv')?.textContent)).replace('−', '-'), opt: { test: true, kind: 'check', label: 'Initiative', rowAdv: a.adv } }; }
     el = t.closest('#disp-init, #qs-init');
     if (el) { const a = advFrom(el.parentElement); return { expr: '1d20' + sign(num(el.textContent)).replace('−', '-'), opt: { test: true, kind: 'check', label: 'Initiative', rowAdv: a.adv } }; }
     // attacks panel
@@ -81031,7 +81042,7 @@ html.m-ui body.preview-readonly [data-m-view-input] { cursor: text !important; }
     } catch (e) {}
     return {};
   }
-  const ROLL_SEL = '.dr-dice, .dr-satk, .dr-tag, .dr-cell, .dr-abcell, #hd-rows .dr-dice, #ms-conc-save-bonus, #sp-conc-save-bonus, #ms-sp-atk, #sp-atk, #page-m-spells .m-tile, #tool-profs-summary .skill-row .skill-name, #tool-profs-summary .skill-row .skill-val, .attack-stat, .qp-item b, #saves-block .save-row .save-name, #saves-block .save-row .save-val, #skills-block .skill-row .skill-name, #skills-block .skill-row .skill-val, #skills-block .skill-row .skill-ability, .ability-row .ability-mod, .ability-row .ability-label, #disp-init, #qs-init, #m-top .m-init, .attack-row .attack-stat, #qp-body td[data-label] .qp-num, #qp-body .qp-checkrow .qp-chip, #qp-body .qp-chip, #qp-body .qp-stat .qp-big, #page-m-char .m-ab, #page-m-char .m-sk';
+  const ROLL_SEL = '.dr-dice, .dr-satk, .dr-tag, .dr-cell, .dr-abcell, #hd-rows .dr-dice, #ms-conc-save-bonus, #sp-conc-save-bonus, #ms-sp-atk, #sp-atk, #page-m-spells .m-tile, #tool-profs-summary .skill-row .skill-name, #tool-profs-summary .skill-row .skill-val, .attack-stat, .qp-item b, #saves-block .save-row .save-name, #saves-block .save-row .save-val, #skills-block .skill-row .skill-name, #skills-block .skill-row .skill-val, #skills-block .skill-row .skill-ability, .ability-row .ability-mod, .ability-row .ability-label, #disp-init, #qs-init, :is(#m-top,#ui-band) .m-init, .attack-row .attack-stat, #qp-body td[data-label] .qp-num, #qp-body .qp-checkrow .qp-chip, #qp-body .qp-chip, #qp-body .qp-stat .qp-big, #page-m-char .m-ab, #page-m-char .m-sk';
 
   function onSheetClick(e) {
     if (window._previewMode) return;
@@ -81356,7 +81367,7 @@ table[data-drt="1"] thead th:first-child .dr-dice{cursor:pointer}
 .dr-ft button{border:1px solid var(--border);background:none;color:var(--text2);border-radius:14px;padding:4px 10px;font-size:11px}
 body:not(.dr-off) .dr-dice,body:not(.dr-off) .dr-satk,body:not(.dr-off) .dr-tag{color:var(--accent);border-bottom:1px dotted currentColor;cursor:pointer}
 body:not(.dr-off) .dr-dice:hover,body:not(.dr-off) .dr-satk:hover,body:not(.dr-off) .dr-tag:hover{background:color-mix(in srgb,var(--accent) 15%,transparent)}
-body.dr-on #saves-block .save-name,body.dr-on #saves-block .save-val,body.dr-on #skills-block .skill-name,body.dr-on #skills-block .skill-val,body.dr-on .ability-row .ability-mod,body.dr-on #disp-init,body.dr-on #qs-init,body.dr-on #m-top .m-init,body.dr-on .attack-row .attack-stat,body.dr-on #qp-body td[data-label] .qp-num,body.dr-on #qp-body .qp-checkrow .qp-chip,body.dr-on #qp-body .qp-chips .qp-chip,body.dr-on #qp-body .qp-sm b,body.dr-on #page-m-char .m-ab,body.dr-on #page-m-char .m-sk{cursor:pointer!important}
+body.dr-on #saves-block .save-name,body.dr-on #saves-block .save-val,body.dr-on #skills-block .skill-name,body.dr-on #skills-block .skill-val,body.dr-on .ability-row .ability-mod,body.dr-on #disp-init,body.dr-on #qs-init,body.dr-on :is(#m-top,#ui-band) .m-init,body.dr-on .attack-row .attack-stat,body.dr-on #qp-body td[data-label] .qp-num,body.dr-on #qp-body .qp-checkrow .qp-chip,body.dr-on #qp-body .qp-chips .qp-chip,body.dr-on #qp-body .qp-sm b,body.dr-on #page-m-char .m-ab,body.dr-on #page-m-char .m-sk{cursor:pointer!important}
 body.dr-on #saves-block .save-row:hover .save-val,body.dr-on #skills-block .skill-row:hover .skill-val,body.dr-on .ability-row:hover .ability-mod,body.dr-on #disp-init:hover,body.dr-on #qs-init:hover,body.dr-on .attack-row .attack-stat:hover,body.dr-on #qp-body td[data-label] .qp-num:hover{color:var(--accent)!important}
 body.dr-on #saves-block .save-row:hover .save-val,body.dr-on #skills-block .skill-row:hover .skill-val,body.dr-on .ability-row:hover .ability-mod,body.dr-on #disp-init:hover,body.dr-on #qs-init:hover,body.dr-on .attack-row .attack-stat:hover,body.dr-on #qp-body td[data-label] .qp-num:hover,body.dr-on .dr-cell:hover,body.dr-on .dr-abcell:hover,body.dr-on #ms-conc-save-bonus:hover,body.dr-on #sp-conc-save-bonus:hover,body.dr-on #ms-sp-atk:hover,body.dr-on #sp-atk:hover,body.dr-on #tool-profs-summary .skill-row:hover .skill-val{text-decoration:underline dotted;text-underline-offset:3px}
 body.dr-on .dr-cell,body.dr-on .dr-abcell,body.dr-on #ms-conc-save-bonus,body.dr-on #sp-conc-save-bonus,body.dr-on #ms-sp-atk,body.dr-on #sp-atk,body.dr-on #page-m-spells .m-tile,body.dr-on #tool-profs-summary .skill-name,body.dr-on #tool-profs-summary .skill-val{cursor:pointer!important}
@@ -99067,7 +99078,7 @@ window._it5eUsed = window._it5eUsed || {};
 .vt-top{display:flex;align-items:center;gap:4px;padding:8px 16px;overflow-x:auto;border-bottom:1px solid var(--border);background:var(--bg2);flex-wrap:wrap}
 .vt-brand{font-weight:700;font-size:16px;margin-right:16px;color:var(--text-hi)}
 .vt-tab{border:none;background:none;color:var(--text2);font:inherit;font-size:14px;padding:5px 10px;border-radius:6px;cursor:pointer}
-.vt-tab.on{background:var(--accent);color:#fff}
+.vt-tab.on{background:var(--accent);color:var(--on-accent,#fff)}
 .vt-bar{padding:12px 20px;border-bottom:1px solid var(--border);display:flex;align-items:baseline;gap:10px}
 .vt-title{font-size:20px;font-weight:700;color:var(--text-hi)}.vt-count{font-size:12px;color:var(--text3)}
 .vt-body{flex:1;display:flex;min-height:0}
@@ -99111,7 +99122,7 @@ window._it5eUsed = window._it5eUsed || {};
 .vt-onsheet{font-size:12px;background:var(--accent-bg);border-radius:6px;padding:6px 9px;margin-bottom:10px}
 .vt-ver{border:1px solid var(--border);border-radius:6px;padding:6px 9px;margin-bottom:6px}.vt-ver summary{cursor:pointer;font-weight:600;font-size:13px}.vt-ver p{margin-top:8px}
 .vt-dfoot{display:flex;gap:8px;padding:12px 76px 12px 16px;border-top:1px solid var(--border)}
-.vt-give{flex:1;border:none;border-radius:8px;background:var(--accent);color:#fff;font:inherit;font-weight:600;font-size:13px;padding:10px;cursor:pointer}
+.vt-give{flex:1;border:none;border-radius:8px;background:var(--accent);color:var(--on-accent,#fff);font:inherit;font-weight:600;font-size:13px;padding:10px;cursor:pointer}
 .vt-srcpage h3{margin:0 0 6px}.vt-srcpage p{font-size:13px;color:var(--text2);line-height:1.5;margin:0}
 .vt-srcgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:2px 18px}
 .vt-srcpage{max-width:1300px}.vt-srcbar{display:flex;gap:8px;align-items:center;margin:10px 0 4px;flex-wrap:wrap;position:sticky;top:-14px;background:var(--bg);padding:8px 0;z-index:2}
@@ -99155,7 +99166,7 @@ body.vault-legacy #dm-items-list > div:hover,body.vault-legacy #dm-feats-list > 
 body.vault-legacy #dm-items-list > div:not(:has(button)),body.vault-legacy #dm-feats-list > div:not(:has(button)){grid-column:1/-1;border:none!important;background:none!important;padding:2px 0!important;text-align:left!important}
 body.vault-legacy #dm-pane-admin .btn-primary{width:auto!important;padding:8px 22px!important}body.vault-legacy #dm-pane-admin input{max-width:420px}
 body.vault-legacy #page-dm [id^="dm-char-card-"]{border-radius:8px!important;background:var(--bg2)!important}
-body.vault-legacy #page-dm .btn-primary{border-radius:8px!important;background:var(--accent)!important;color:#fff!important;border:none!important;font-weight:600}
+body.vault-legacy #page-dm .btn-primary{border-radius:8px!important;background:var(--accent)!important;color:var(--on-accent,#fff)!important;border:none!important;font-weight:600}
 body.vault-legacy #page-dm{position:fixed;left:0;right:0;bottom:0;top:var(--vt-top,48px);overflow:auto;z-index:498;background:var(--bg)}
 body.vault-on #page-dm > div > div:first-child,body.vault-on #dm-content > div:first-child{display:none!important}
 .vt-card{border-left:3px solid var(--c,var(--border));content-visibility:auto;contain-intrinsic-size:auto 112px}.vt-ico,.vt-dico{isolation:isolate}
@@ -99180,7 +99191,7 @@ a.vt-pill.vt-wl{border-bottom:1px solid var(--accent)}
 .vt-rich > div{margin:0 0 8px}.vt-rich table{border-collapse:collapse;margin:6px 0;font-size:12.5px}.vt-rich td,.vt-rich th{border:1px solid var(--border);padding:3px 7px}
 .vt-qbar{width:min(340px,42vw);margin-left:14px;padding:7px 12px!important}
 @media (max-width:820px){.vt-qbar{order:5;width:100%;margin:6px 0 0}}
-.tbtn.vt-on{background:var(--accent)!important;color:#fff!important;border-color:var(--accent)!important}
+.tbtn.vt-on{background:var(--accent)!important;color:var(--on-accent,#fff)!important;border-color:var(--accent)!important}
 .vt-chip{display:inline-flex;gap:6px;align-items:center;border:1px solid var(--border2);border-radius:5px;padding:2px 8px;font-size:12px}.vt-chip a{cursor:pointer}.vt-chip a+a{color:var(--text3)}.vt-chip.on{border-color:var(--accent);color:var(--accent)}
 .vt-gl{width:100%;height:100%;object-fit:contain;position:relative;z-index:1;display:block}
 .vt-sb{font-family:var(--font-body);font-size:13px;line-height:1.5}.vt-sbl{margin:1px 0}.vt-sbab{display:grid;grid-template-columns:repeat(6,1fr);gap:4px;margin:8px 0;text-align:center;border-top:1px solid var(--border);border-bottom:1px solid var(--border);padding:6px 0}.vt-sbab div{display:flex;flex-direction:column;font-size:12px}.vt-sbab b{font-size:10px;letter-spacing:1px;color:var(--text3)}
@@ -101713,7 +101724,7 @@ function _qpKeyStats() {
   const hitDice = (c.classes || []).filter(e => e && e.class).map(e => { const cls = String(e.class).toLowerCase(), total = e.levels?.length || 0, used = (c.hd_used_by_class || {})[cls] || 0;
     return { cls: (PHB_CLASSES[cls] || {}).name || cls, die: 'd' + ((typeof getClassData === 'function' && getClassData(cls)?.die) || 8), total, used: Math.min(used, total), left: Math.max(0, total - used) }; });
   let casters = []; try { casters = getAllSpellcastingClasses().map(s => { const m = abilityMod(abs[s.ability] ?? 10);
-    return { name: (PHB_CLASSES[s.cls] || {}).name || s.cls, ability: String(s.ability || '').toUpperCase(), dc: 8 + prof + m + (getSpellDCBonus() || 0), atk: prof + m + (getSpellAtkBonus() || 0) }; }); } catch (e) {}
+    return { name: (PHB_CLASSES[s.cls] || {}).name || s.cls, ability: String(s.ability || '').toUpperCase(), dc: 8 + prof + m + (getSpellDCBonus() || 0), atk: prof + m + (getSpellAtkBonus() || 0) - spellAtkPenalty() }; }); } catch (e) {}
   const lines = id => (document.getElementById(id)?.innerText || '').split('\n').map(s => s.trim()).filter(Boolean);
   const senses = lines('senses-box').join(' · ');
   const rows = id => { const el = document.getElementById(id); if (!el || !el.querySelector('.skill-row')) return null; return typeof _atRows === 'function' ? _atRows(id) : [...el.querySelectorAll('.skill-row .skill-name')].map(x => x.textContent.trim()).filter(Boolean); };
@@ -103154,10 +103165,11 @@ function renderTitanFormBlock(b) {
   const ownInit = parseInt(String(document.getElementById('disp-init')?.textContent || '').replace('\u2212', '-'));
   const initB = abilityMod(scores[1]) + (isNaN(ownInit) ? 0 : ownInit - abilityMod(abs.dex));
   const initTag = `<span class="dr-tag" data-kind="check" data-name="Initiative" data-bonus="${initB}" title="Roll Initiative (1d20${initB >= 0 ? '+' : ''}${initB})">${initB >= 0 ? '+' : ''}${initB}</span>`;
+  const exh = exhaustionD20Penalty();      // Exhaustion comes off every d20 test, in a form too
   const abil = scores.map((v, i) => { const md = abilityMod(v);
     // your saving throws are your own in a Titan Form; Str and Dex use the new scores
-    const sv = (i < 2 ? md : abilityMod(abs[keys[i]])) + (saveProf(keys[i]) ? prof : 0);
-    return `<div><div class="crc-ab">${names[i]}</div><div class="crc-sc">${v}</div><div class="crc-md">${crChk(md, names[i])}</div><div class="crc-svl">Save ${crSave(sv, names[i])}</div></div>`; }).join('');
+    const sv = (i < 2 ? md : abilityMod(abs[keys[i]])) + (saveProf(keys[i]) ? prof : 0) - exh;
+    return `<div><div class="crc-ab">${names[i]}</div><div class="crc-sc">${v}</div><div class="crc-md">${crChk(md - exh, names[i])}</div><div class="crc-svl">Save ${crSave(sv, names[i])}</div></div>`; }).join('');
   const label = n => `${n} (${String(b.name).replace(/^Titan Form:\s*/, '')})`;
   const maxSlot = Math.min(9, Math.ceil((b.druidLv || 1) / 2));
   // "2d10 Radiant damage per level of the spell slot expended": one roll per slot level you can spend
@@ -103180,7 +103192,7 @@ function renderTitanFormBlock(b) {
   } catch (e) { return h; } };
   const entry = t => `<div class="crc-entry"><strong>${_ttE(t.name)}.</strong> ${link(_ttE(t.desc).replace(/\n/g, '<br>'))}${perSlot(t)}</div>`;
   // Rend: "Bonus equals your spell attack modifier"; Hit: dice "plus your Wisdom modifier"
-  const atk = a => { const bonus = b.spellAtk != null ? b.spellAtk : strMod + prof, wm = b.wisMod != null ? b.wisMod : strMod;
+  const atk = a => { const bonus = (b.spellAtk != null ? b.spellAtk : strMod + prof) - spellAtkPenalty(), wm = b.wisMod != null ? b.wisMod : strMod;
     const dice = String(a.dmg).replace(/\s+\w+$/, ''), expr = dice + (wm ? (wm > 0 ? '+' : '-') + Math.abs(wm) : '');
     return `<div class="crc-entry"><strong>${_ttE(a.name)}.</strong> ${crAtk(bonus, `Melee Attack Roll: ${modSign(bonus)}`)}, reach ${_ttE(String(a.range || '').replace(/^.*reach\s*/i, '').replace(/\)$/, '')) || '10 ft.'} <em>Hit:</em> <span class="dr-dice" data-kind="damage" data-trail="1" data-expr="${expr}" data-label="${_ttE(label(a.name))}" title="Roll ${expr}">${_ttE(dice)}${wm ? ' ' + modSign(wm) : ''}</span> ${_ttE(a.dmgType)} damage.</div>`; };
   const multi = (b.actions || []).filter(t => /^multiattack/i.test(t.name)), acts = (b.actions || []).filter(t => !/^multiattack/i.test(t.name));
@@ -103269,7 +103281,7 @@ function titanLeave() { currentChar._titanForm = null; currentChar._titanHide = 
 .tt-uses b{color:var(--accent)}
 .tt-cards.tt-all{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:12px;align-items:start}
 .tt-card.tt-on{border-color:var(--accent)!important;box-shadow:0 0 0 1px var(--accent)}
-.tt-badge{font-family:var(--font-ui);font-size:9px;letter-spacing:.5px;text-transform:uppercase;padding:2px 8px;border-radius:10px;background:var(--accent);color:var(--bg);vertical-align:middle;margin-left:6px}
+.tt-badge{font-family:var(--font-ui);font-size:9px;letter-spacing:.5px;text-transform:uppercase;padding:2px 8px;border-radius:10px;background:var(--accent);color:var(--on-accent,#fff);vertical-align:middle;margin-left:6px}
 .tt-go{font-size:11px;padding:6px 12px}
 .tt-go[disabled]{opacity:.5;cursor:not-allowed}
 .tt-empty{font-family:var(--font-ui);font-size:12px;color:var(--text3);padding:20px;text-align:center}
@@ -103280,7 +103292,7 @@ function titanLeave() { currentChar._titanForm = null; currentChar._titanHide = 
 .tt-slots .dr-dice,.tt-slots .tt-ac{padding:1px 6px;border:1px solid var(--border);border-radius:10px;background:var(--bg3);color:var(--text2)}
 .tt-slots button.tt-ac{font:inherit;cursor:pointer}
 .tt-slots button.tt-ac:hover:not([disabled]){border-color:var(--accent);color:var(--text)}
-.tt-slots button.tt-ac.on{background:var(--accent);border-color:var(--accent);color:var(--bg);font-weight:600}
+.tt-slots button.tt-ac.on{background:var(--accent);border-color:var(--accent);color:var(--on-accent,#fff);font-weight:600}
 .tt-slots button.tt-ac.on b{color:inherit}
 .tt-slots button.tt-ac[disabled]{opacity:.4;cursor:not-allowed}
 .tt-hn{font-family:var(--font-ui);font-size:10px;color:var(--text3);margin:2px 0 4px}
@@ -109021,6 +109033,311 @@ function _hzPairBar() {
 }
 { const _r = renderHordeTab; renderHordeTab = function () { const r = _r.apply(this, arguments); try { _hzPairBar(); } catch (e) { console.warn('[horde pair]', e); } return r; }; window.renderHordeTab = renderHordeTab; }
 window.hzSwitchHorde = hzSwitchHorde;
+</script>
+<script>// ═══════════════════════════════════════════════════════════════════════
+// NEW LOOK (step 95, 25 Dec 2026)
+// The sheet's default style ("New" under palette button > Sheet style; Square, Rounded and Classic are still there).
+// On a computer or tablet:
+//   - the tabs are a side menu in four groups (Play, Character, Creatures, World)
+//   - a vitals bar stays at the top of every sheet page: HP with damage / heal / temp, AC, Initiative, Speed, spell DC and
+//     attack, conditions, concentration and rests
+//   - the Main Sheet opens on what a turn needs (scores, saves, skills, attacks, slots, resources); the details you set once
+//     (name, species, class, size) fold away behind one line
+// Phones keep the phone layout (step 22) and get the same calmer panels.
+// Panels are MOVED, never copied: every id, handler and saved field is the sheet's own, and another style puts each one back.
+// ═══════════════════════════════════════════════════════════════════════
+(function () {
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+  const phone = () => document.documentElement.classList.contains('m-ui');
+  const on = () => document.body.classList.contains('ui-new') && !phone();
+
+  // ── side menu ───────────────────────────────────────────
+  const GROUPS = [['Play', ['main', 'quickplay', 'spells', 'inventory']], ['Character', ['features', 'feats', 'background', 'tables']],
+    ['Creatures', ['companion', 'summon', 'horde', 'wildshape', 'titan', 'forms']], ['World', ['ship', 'calendar', 'worldmap']]];
+  const ICON = {
+    main: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>', quickplay: '<path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z"/>',
+    spells: '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/>',
+    inventory: '<path d="M6 9a6 6 0 0 1 12 0v10a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2z"/><path d="M9 7V5.5a3 3 0 0 1 6 0V7M9 14h6"/>',
+    features: '<path d="M5 4h14v16H5zM9 9h6M9 13h6M9 17h3"/>', feats: '<circle cx="12" cy="9" r="6"/><path d="m8.5 14-1.5 7 5-3 5 3-1.5-7"/>',
+    background: '<path d="M4 5c3-1 6-1 8 1 2-2 5-2 8-1v14c-3-1-6-1-8 1-2-2-5-2-8-1zM12 6v14"/>', tables: '<path d="M4 5h16v14H4zM4 10h16M10 5v14"/>',
+    companion: '<path d="M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.5A4 4 0 0 1 19 10c0 5.500-7 10-7 10z"/>',
+    summon: '<circle cx="12" cy="12" r="9"/><path d="m12 4 7 12H5z"/>', horde: '<circle cx="8" cy="9" r="3"/><circle cx="16" cy="9" r="3"/><path d="M2 20c.8-3.500 3-5 6-5s5.200 1.500 6 5M16 15c3 0 5.200 1.500 6 5"/>',
+    wildshape: '<circle cx="5.500" cy="10.500" r="2"/><circle cx="9.500" cy="5.500" r="2"/><circle cx="14.500" cy="5.500" r="2"/><circle cx="18.500" cy="10.500" r="2"/><path d="M8 17.500c0-3 1.800-5.500 4-5.500s4 2.500 4 5.500c0 1.700-1.600 2.500-4 2.500s-4-.8-4-2.500z"/>',
+    titan: '<path d="m3 20 6-12 4 7 2-4 6 9zM9 8l1-4 2 2 2-2 1 4"/>', forms: '<path d="M4 8h12l-3-3M20 16H8l3 3"/>',
+    ship: '<path d="M3 16h18l-3 5H6zM12 3v13M12 4l7 9h-7M12 7l-5 6h5"/>', calendar: '<path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4"/>',
+    worldmap: '<path d="m3 6 6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14"/>' };
+  const mask = p => `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`)}")`;
+  let order = '';
+  GROUPS.forEach(([g, pages], i) => { order += `body.ui-new #page-tabs .ui-ng[data-g="${i}"]{order:${i * 20}}`; pages.forEach((p, j) => { order += `body.ui-new #page-tabs .page-tab[data-page="${p}"]{order:${i * 20 + j + 1}}body.ui-new .page-tab[data-page="${p}"]{--ic:${mask(ICON[p])}}`; }); });
+
+  const D = 'html:not(.m-ui) body.ui-new';     // desktop shell
+  const N = 'body.ui-new';                     // the calmer panels, phones too
+  const css = `
+${order}
+#ui-band,.ui-ng,#ui-setup,#ui-cols{display:none}
+/* ── shell ── */
+${D} #app.visible{display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto auto auto minmax(0,1fr)}
+${D} #app.visible > *{grid-column:2}
+${D} #app.visible > #page-tabs{grid-column:1;grid-row:1 / -1;width:196px;box-sizing:border-box;flex-direction:column;align-items:stretch;gap:2px;padding:14px 10px;background:var(--bg2);border:none;border-right:1px solid var(--border);box-shadow:none;overflow:hidden auto}
+${D} #page-tabs::after{display:none}
+${D} #page-tabs .ui-ng{display:block;font:600 12px/1 var(--font-ui);color:var(--text3);padding:16px 10px 6px}
+${D} #page-tabs .ui-ng[data-g="0"]{padding-top:2px}
+${D} #page-tabs .ui-ng.empty{display:none}
+${D} #page-tabs .page-tab{display:flex;align-items:center;gap:10px;min-height:36px;box-sizing:border-box;padding:6px 10px;margin:0;border:none!important;border-radius:8px;background:none!important;color:var(--text2);font:500 14px/1.2 var(--font-ui);letter-spacing:0;text-transform:none}
+${D} #page-tabs .page-tab.page-tab::before,${D} #page-tabs #tab-calendar::before{content:'';position:static;width:18px;height:18px;flex:none;background:currentColor;-webkit-mask:var(--ic) center/contain no-repeat;mask:var(--ic) center/contain no-repeat;opacity:.8}
+${D} #page-tabs .page-tab:hover{background:var(--bg3)!important;color:var(--text-hi,var(--text))}
+${D} #page-tabs .page-tab.active{background:var(--accent-bg)!important;color:var(--text-hi,var(--text));font-weight:600;box-shadow:none}
+${D} #page-tabs .page-tab.page-tab.active::before,${D} #page-tabs #tab-calendar.active::before{background:var(--accent);opacity:1}
+${D} #page-tabs #tab-calendar{margin-left:0}
+${D} :is(.page-tab,button,select,input,a,summary,[tabindex]):focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+${D} #topbar{height:52px;min-height:52px;padding:0 20px;gap:10px;background:var(--bg);border-bottom:none;box-shadow:none}
+${D} #topbar > .topbar-title,${D} #topbar > .topbar-sep{display:none}
+${D} #char-summary{font-size:14px;color:var(--text2)}
+${D} #char-summary strong{font-size:18px;font-weight:600;color:var(--text-hi,var(--text))}
+${D} #topbar .tbtn{border-color:transparent;background:none;font-size:13px;min-height:32px;color:var(--text2)}
+${D} #topbar .tbtn:hover{background:var(--bg3);border-color:transparent;color:var(--text-hi,var(--text))}
+${D} #topbar :is(#theme-toggle-btn,.tbtn[onclick="toggleThemePicker()"],#tb-more-btn){height:32px;width:36px;min-width:36px}
+${D} #sync-status{background:none;font-size:12px}
+/* ── vitals ── */
+${D} #ui-band{display:flex;align-items:stretch;gap:8px 20px;flex-wrap:wrap;padding:2px 20px 14px;background:var(--bg);border-bottom:1px solid var(--border);font-family:var(--font-ui);z-index:5}
+${D}.ui-noband #ui-band{display:none}
+#ui-band .u-hp{display:flex;align-items:center;gap:12px;flex:0 1 auto}
+#ui-band .u-hpv{min-width:128px}
+#ui-band .u-hpn{display:flex;align-items:baseline;gap:5px;font-variant-numeric:tabular-nums;white-space:nowrap}
+#ui-band .u-hpn b{font-size:28px;line-height:1;font-weight:700;color:var(--text-hi,var(--text))}
+#ui-band .u-hpn span{font-size:13px;color:var(--text3)}
+#ui-band .u-hpn .t{color:var(--accent);font-weight:600}
+#ui-band .u-bar{height:5px;border-radius:3px;background:var(--bg3);margin-top:7px;overflow:hidden}
+#ui-band .u-bar i{display:block;height:100%;border-radius:3px;background:var(--c)}
+#ui-band .u-amt{display:flex;height:36px;border:1px solid var(--border);border-radius:8px;overflow:hidden;background:var(--bg2)}
+#ui-band .u-amt input{width:56px;border:none;background:none;color:var(--text);font:600 15px var(--font-ui);text-align:center;padding:0 4px;-moz-appearance:textfield}
+#ui-band .u-amt input::-webkit-inner-spin-button{display:none}
+#ui-band .u-amt button{border:none;border-left:1px solid var(--border);background:none;color:var(--text2);font:500 13px var(--font-ui);padding:0 11px;cursor:pointer}
+#ui-band .u-amt button:hover{background:var(--bg3);color:var(--text-hi,var(--text))}
+#ui-band .u-amt button.d{color:var(--red)}#ui-band .u-amt button.h{color:var(--green)}
+#ui-band .u-st{display:flex;gap:4px;align-items:center;flex-wrap:wrap}
+#ui-band .u-s{min-width:50px;padding:0 8px;text-align:center;background:none;border:none;font-family:inherit;color:inherit;border-radius:8px}
+#ui-band button.u-s{cursor:pointer}#ui-band button.u-s:hover{background:var(--bg3)}
+#ui-band .u-s .m-sv{display:block;font-size:20px;line-height:1.15;font-weight:700;color:var(--text-hi,var(--text));font-variant-numeric:tabular-nums}
+#ui-band .u-s small{display:block;font-size:12px;color:var(--text3);white-space:nowrap}
+#ui-band .u-end{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-left:auto}
+#ui-band .u-b{min-height:34px;padding:0 12px;border:1px solid var(--border);border-radius:8px;background:none;color:var(--text2);font:500 13px var(--font-ui);cursor:pointer;white-space:nowrap}
+#ui-band .u-b:hover{border-color:var(--accent);color:var(--text-hi,var(--text))}
+#ui-band .u-b.on{border-color:var(--amber);color:var(--amber)}#ui-band .u-b.bad{border-color:var(--red);color:var(--red)}
+#ui-band .u-rest{position:relative}
+#ui-band .u-menu{position:absolute;right:0;top:calc(100% + 6px);width:270px;padding:6px;background:var(--bg2);border:1px solid var(--border);border-radius:10px;box-shadow:var(--shadow-lg);z-index:50}
+#ui-band .u-menu button{display:block;width:100%;text-align:left;padding:9px 10px;border:none;border-radius:6px;background:none;color:var(--text);font:600 14px var(--font-ui);cursor:pointer}
+#ui-band .u-menu button:hover{background:var(--bg3)}
+#ui-band .u-menu span{display:block;font-weight:400;font-size:12px;color:var(--text3);margin-top:2px}
+body.preview-readonly #ui-band :is(.u-amt,.u-rest,.u-b){display:none}body.preview-readonly #ui-band{pointer-events:none}
+/* ── page ── */
+${D} #content{padding:18px 20px 90px}
+${N} .panel{border-radius:10px;border-color:var(--border);padding:14px 16px 16px;box-shadow:none}
+${N} .panel-title,${N} .qp-h{margin:0 0 12px;padding:0;min-height:26px;background:none;border:none;font:600 16px/1.3 var(--font-ui);letter-spacing:0;text-transform:none;color:var(--text-hi,var(--text))}
+${N} .qp-card{border-radius:10px}
+${N} .qp-hs{font-size:12px;color:var(--text3);letter-spacing:0;text-transform:none}
+${N} .tbtn{text-transform:none;letter-spacing:0;border-radius:8px;font-size:13px}
+${D} #content .tbtn{min-height:28px;font-size:12px!important}
+${N} :is(.field-label,.stat-label,.qp-sl,.spell-stat-label,.attack-stat-label,.skill-ability,.ability-label,.cc-summary-label,.currency-sub,.currency-label,.resource-counter-label,.slot-level-label,.slot-level-count,.feat-source-legend-item,.qp-lvl-s,.qp-spsub,.feat-slot-badge,.feat-summary-pill,.attune-btn,.add-row-btn,.feat-choice-btn,.resource-recovery,.choice-label,.feat-slot-label,.feat-pill-source,.tt-l){text-transform:none;letter-spacing:0;font-size:12px;font-weight:500}
+${N} #content [style*="text-transform:uppercase"],${N} #content [style*="text-transform: uppercase"]{text-transform:none!important;letter-spacing:0!important}
+${N} :is(.sp-tag,.sp-school-abbr,.attack-type-badge,.mc-primary-label,.sp-level-badge){font-size:11px;letter-spacing:0}
+${D} #content :is([style*="font-size:7px"],[style*="font-size:8px"],[style*="font-size:9px"],[style*="font-size:10px"],[style*="font-size: 9px"],[style*="font-size: 10px"]):not(.inv-row *){font-size:12px!important}
+${D} .inv-row :is([style*="font-size:7px"],[style*="font-size:8px"],[style*="font-size:9px"],[style*="font-size:10px"],[style*="font-size: 9px"]){font-size:11px!important}
+${N} :is(.info-input,.choice-select,.field-select,.sheet-textarea,.spell-search-input,.spell-filter-sel){border-radius:8px;border-color:var(--border)}
+${N} :is(.feat-unified-header,.sp-level-group-hdr,.qp-lvl){margin:22px 0 4px;padding:0 0 6px;background:none;border:none;border-bottom:1px solid var(--border);border-radius:0;font:600 15px/1.3 var(--font-ui);letter-spacing:0;text-transform:none;color:var(--text-hi,var(--text))}
+${N} .feat-unified-level{font:600 15px/1.3 var(--font-ui);letter-spacing:0;text-transform:none;color:var(--text-hi,var(--text))}
+${N} details.qp-prog > summary{font:600 14px var(--font-ui);letter-spacing:0;text-transform:none;color:var(--text)}
+${N} #page-features div[style*="font-size:9px"][style*="text-transform:uppercase"]{letter-spacing:0!important}
+${N} :is(.save-row,.skill-row){border:none;border-radius:6px;background:none;margin:0;padding:5px 6px}
+${N} :is(.save-row,.skill-row):hover{background:var(--bg3)}
+${N} :is(.save-row,.skill-row):has(.prof,.expert){color:var(--text-hi,var(--text))}
+${N} :is(.save-row,.skill-row):has(.prof,.expert) :is(.save-name,.skill-name){font-weight:600}
+${N} .ability-row{background:none;border-radius:0;border-bottom:1px solid var(--border);margin:0;padding:7px 2px}
+${N} .ability-row:last-child{border-bottom:none}
+${N} .ability-label{font-size:14px;font-weight:600;color:var(--text2)}
+${N} .ability-mod{font-size:20px;font-variant-numeric:tabular-nums}
+${N} :is(.skill-val,.save-val,.qs-val,.attack-stat,.resource-counter-val,.stat-badge){font-variant-numeric:tabular-nums}
+${N} .resource-entry{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px 10px;padding:8px 0}
+${N} .resource-entry > :not(.resource-header):not(.resource-counter-row){grid-column:1 / -1}
+${N} .resource-entry > .resource-header{margin:0;gap:6px;min-width:0;justify-content:flex-start;flex-wrap:wrap}
+${N} .resource-entry > .resource-counter-row{margin:0}
+${N} .resource-entry .resource-counter-label{display:none}
+${N} .resource-recovery{border-radius:6px;padding:1px 6px;border-color:var(--border);color:var(--text3)}
+${N} .resource-counter-val{font-size:20px;min-width:22px;text-align:center}
+${N} .resource-counter-btn{border-radius:8px;width:30px;height:30px}
+${N} .modal-box,${N} .modal{border-radius:12px}
+${N} .modal-title{font:600 17px/1.3 var(--font-ui);letter-spacing:0;text-transform:none;color:var(--text-hi,var(--text))}
+${N} .btn-primary{border-radius:8px;text-transform:none;letter-spacing:0;font-size:14px}
+${N} .slot-pip{border-radius:4px}
+${N} :is(.btn-heal,.btn-damage){min-height:34px;border:1px solid var(--border);border-radius:8px;background:none;font:600 13px var(--font-ui);letter-spacing:0;text-transform:none}
+${N} .btn-heal{color:var(--green)}${N} .btn-damage{color:var(--red)}${N} :is(.btn-heal,.btn-damage):hover{background:var(--bg3)}
+${N} .tt-pointer{grid-column:1 / -1;border:1px solid var(--border);border-radius:8px}
+/* ── main sheet ── */
+${D} #ui-cols div:has(> [onclick="doShortRest()"]),${D} #ui-cols div:has(> [onclick="doDuskReset()"]){display:none!important}     /* rests are in the vitals bar */
+${D} #ui-cols .ability-row{display:grid;grid-template-columns:44px 1fr auto}${D} #ui-cols .ability-mod{min-width:44px;text-align:right}
+${D} #page-main.ui-on > .main-grid{display:none}
+${D} #ui-setup{display:block;margin-bottom:14px;border:1px solid var(--border);border-radius:10px;background:var(--bg2)}
+${D} #ui-setup > summary{display:flex;align-items:center;gap:12px;padding:10px 16px;cursor:pointer;list-style:none;font:400 13px/1.4 var(--font-ui);color:var(--text2)}
+${D} #ui-setup > summary::-webkit-details-marker{display:none}
+${D} #ui-setup > summary b{font-weight:600;font-size:14px;color:var(--text-hi,var(--text))}
+${D} #ui-setup > summary i{font-style:normal;margin-left:auto;color:var(--accent);font-weight:600;white-space:nowrap}
+${D} #ui-setup-in > .panel{border:none;padding-top:4px;background:none}
+${D} #ui-setup-in > .panel > .panel-title{display:none}
+${D} #ui-cols{display:grid;grid-template-columns:250px minmax(0,1fr) 290px;gap:14px;align-items:start}
+${D} #ui-cols[data-w="2"]{grid-template-columns:240px minmax(0,1fr)}
+${D} #ui-cols[data-w="2"] > .ui-r{grid-column:1 / -1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
+${D} #ui-cols[data-w="1"],${D} #ui-cols[data-w="1"] > .ui-r{grid-template-columns:minmax(0,1fr)}
+${D} #ui-cols[data-w="1"] > .ui-r{display:flex}
+${D} #ui-cols > div{display:flex;flex-direction:column;gap:14px;min-width:0}
+${D} #ui-cols .panel{margin:0!important}
+${D} #ui-cols .ui-two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:start}
+${D} #ui-cols[data-w="1"] .ui-two{grid-template-columns:1fr}
+${D} #ui-cols #ms-spellcasting-wrap{display:flex;flex-direction:column;gap:14px}
+${D} #ui-cols #ms-spellcasting-wrap[style*="none"]{display:none}
+${D} #ms-spell-slots-container{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:2px 18px}
+${D} #ui-cols #saves-block,${D} #ui-cols #skills-block{display:block}
+${D} #page-main.active.ui-on{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:10px}
+${D} #page-main.ui-on > *{grid-column:1 / -1}
+${D} #page-main.ui-on > #ui-setup{grid-column:1 / -1;grid-row:2}${D} #page-main.ui-on > #ui-cols{grid-row:3}
+${D} #page-main.ui-on:has(> #antimagic-banner-host > [style*="flex-end"]) > #ui-setup:not([open]){grid-column:1;grid-row:1}
+${D} #page-main.ui-on > #antimagic-banner-host:has(> [style*="flex-end"]){grid-column:2;grid-row:1}
+${D} #page-main.ui-on:has(> #ui-setup[open]) > #antimagic-banner-host{grid-column:1 / -1}
+${D} #antimagic-banner-host [style*="flex-end"] .tbtn{min-height:42px;font-size:13px!important;border-radius:10px;background:var(--bg2)}
+/* ── other pages ── */
+${D} .qp-top{display:none}                                       /* name and rests are at the top of every page */
+${N} :is(.qp-abn,.qp-abv,.qp-kv dt,.qp-hs,.qp-table th,.qp-abt .qp-abn,.qp-abt .qp-abv){font-size:12px;letter-spacing:0;text-transform:none}
+${N} .qp-table td[data-label]::before{font-size:12px;letter-spacing:0;text-transform:none}
+${N} .qp-hs{font-weight:400}
+${N} :is(.tt-badge,.tt-slots,.tt-hn){font-size:12px;letter-spacing:0;text-transform:none}
+${N} #page-titan :is([style*="letter-spacing"],[class^="tt-"]){letter-spacing:0;text-transform:none}
+${N} #page-spells .ui-leg{padding:6px 16px!important}
+${N} #page-spells .ui-leg:not(.open) > div > span{display:none!important}
+${N} #page-spells .ui-leg:not(.open) > div:nth-of-type(2){display:none!important}
+${N} #page-spells .ui-legb{border:none;background:none;color:var(--text2);font:500 13px var(--font-ui);cursor:pointer;padding:6px 0;order:-1}
+body:not(.ui-new) .ui-legb{display:none}
+${D} #page-spells .spells-layout .panel-title .tbtn:is([onclick="doShortRest()"],[onclick="doLongRest()"]){display:none!important}
+${D} #page-spells .sp-level-badge{white-space:nowrap}
+${N} #page-spells .sp-known-row{grid-template-columns:16px 64px minmax(0,1fr) minmax(0,2fr) auto auto auto}
+${N} .sp-level-badge{min-width:0;white-space:nowrap;text-align:left}
+${N} :is(#sp-prep-label,#ms-sp-prep-label){display:block;text-transform:lowercase}${N} :is(#sp-prep-label,#ms-sp-prep-label)::first-letter{text-transform:uppercase}
+${N} .panel details > summary{letter-spacing:0!important}
+${D} #ui-cols:not([data-w="3"]) .attack-row[title^="Click to view spell"]:has(> :nth-child(5)){grid-template-columns:minmax(0,1fr) auto auto auto!important}
+${D} #ui-cols:not([data-w="3"]) .attack-row[title^="Click to view spell"]:has(> :nth-child(5)) > :nth-child(2){grid-column:1 / -1;order:9;padding:6px 0 0!important}
+/* ── phones ── */
+${N} .crc-vitals{display:grid;grid-template-columns:repeat(auto-fit,minmax(56px,1fr))}${N} .crc-vitals .crc-tile{min-width:0;box-sizing:border-box}
+html.m-ui ${N} .crc-vitals .crc-v{font-size:18px;overflow-wrap:normal}
+${N} :is(.crc-k,.crc-ab,.crc-svl,.crc-h,.crc-name,.crc-sub){letter-spacing:0;text-transform:none}
+${N} :is(.crc-k,.crc-svl,.crc-ab){font-size:12px}
+${N} .crc-h{font:600 15px/1.3 var(--font-ui);color:var(--text-hi,var(--text))}
+html.m-ui ${N} .panel{padding:14px}
+html.m-ui ${N} #m-top .m-hpl{white-space:nowrap}
+html.m-ui ${N} #m-top .m-hpl .m-tmp{white-space:nowrap}
+html.m-ui ${N} #page-features .panel table{display:block;max-width:100%;overflow-x:auto}
+@media (prefers-reduced-motion:reduce){${N} *{transition:none!important}}
+@media (max-width:1180px){${D} #app.visible > #page-tabs{width:64px;padding:12px 8px}${D} #page-tabs .page-tab{justify-content:center;padding:8px 0;font-size:0;gap:0;min-height:40px}${D} #page-tabs .page-tab.page-tab::before,${D} #page-tabs #tab-calendar::before{width:22px;height:22px}${D} #page-tabs .ui-ng{font-size:0;padding:0;height:1px;background:var(--border);margin:8px 6px}${D} #page-tabs .ui-ng[data-g="0"]{display:none}}
+`;
+  const st = document.createElement('style'); st.id = 'ui-new-css'; st.textContent = css; document.head.appendChild(st);
+
+  // ── the vitals bar ──────────────────────────────────────
+  const txt = id => ($(id)?.textContent || '').trim();
+  let sig = '', queued = false;
+  function band() {
+    const b = $('ui-band'); if (!b) return; const c = currentChar;
+    const pg = (document.querySelector('.page.active')?.id || '').slice(5);
+    const tabs = $('page-tabs'), hidden = !c || (tabs && tabs.style.display === 'none') || ['dm', 'party-overview', 'worldmap', 'calendar'].includes(pg);
+    document.body.classList.toggle('ui-noband', !!hidden);
+    // empty menu groups lose their heading
+    if (tabs) GROUPS.forEach(([, P], i) => { const h = tabs.querySelector(`.ui-ng[data-g="${i}"]`); if (h) h.classList.toggle('empty', !P.some(p => { const t = tabs.querySelector(`.page-tab[data-page="${p}"]`); return t && t.style.display !== 'none'; })); });
+    if (hidden) return;
+    const cur = parseInt(c.hp_current, 10) || 0, max = parseInt(c.hp_max, 10) || 0, tmp = parseInt(c.hp_temp, 10) || 0, pct = max ? Math.max(0, Math.min(100, cur / max * 100)) : 0;
+    const sp = (txt('disp-speed') || String(c.speed || '')).replace(/\s*ft\.?/gi, '').trim(), spn = (sp.match(/^\d+/) || [sp])[0];
+    let dc = '', atk = ''; const cast = $('ms-spellcasting-wrap'); if (cast && cast.style.display !== 'none') { dc = txt('ms-sp-dc'); atk = txt('ms-sp-atk'); }
+    const conds = Array.isArray(c.conditions) ? c.conditions : [], exh = parseInt(c.exhaustion, 10) || 0, conc = txt('conc-spell-name'), ds = c.death_saves || {};
+    const s = JSON.stringify([c.id, cur, max, tmp, txt('disp-ac'), txt('disp-init'), sp, txt('qs-prof'), txt('qs-pp'), dc, atk, conds, exh, conc, ds]);
+    if ((s === sig && b.firstChild) || b.querySelector('.u-menu')) return; sig = s;       // an open rest menu is left alone until it closes
+    const keep = $('ui-amt')?.value || '', foc = document.activeElement?.id === 'ui-amt';
+    const stat = (v, l, extra = '', click = '') => v ? `<${click ? 'button type="button"' : 'div'} class="u-s ${extra}"${click ? ` onclick="${click}"` : ''}><span class="m-sv">${esc(v)}</span><small>${l}</small></${click ? 'button' : 'div'}>` : '';
+    b.innerHTML = `<div class="u-hp"><div class="u-hpv" role="group" aria-label="Hit points ${cur} of ${max}${tmp ? ', ' + tmp + ' temporary' : ''}"><div class="u-hpn"><b>${cur}</b><span>/ ${max} HP</span>${tmp ? `<span class="t">+${tmp} temp</span>` : ''}</div><div class="u-bar"><i style="width:${pct}%;--c:${pct > 50 ? 'var(--green)' : pct > 25 ? 'var(--amber)' : 'var(--red)'}"></i></div></div>
+      <div class="u-amt"><input id="ui-amt" type="number" min="0" inputmode="numeric" placeholder="0" aria-label="Hit points to change" value="${esc(keep)}"/><button type="button" class="d" onclick="uiHP('damage')">Damage</button><button type="button" class="h" onclick="uiHP('heal')">Heal</button><button type="button" onclick="uiHP('temp')">Temp</button></div></div>
+      <div class="u-st">${stat(txt('disp-ac'), 'AC', '', "openModal('ac-modal')")}${stat(txt('disp-init'), 'Initiative', 'm-init')}${stat(spn, 'Speed')}${stat(txt('qs-prof'), 'Proficiency')}${stat(txt('qs-pp'), 'Passive Perc.')}${dc && dc !== '-' ? stat(dc, 'Spell DC') : ''}${atk && atk !== '-' ? stat(atk, 'Spell attack') : ''}</div>
+      <div class="u-end">${cur <= 0 && max > 0 ? `<button type="button" class="u-b bad" onclick="uiGo('ds-success')">Death saves ${ds.successes || 0} / ${ds.failures || 0}</button>` : ''}${conc && conc !== 'Clear' && conc !== '-' ? `<button type="button" class="u-b on" onclick="uiGo('conc-spell-name')">Concentrating: ${esc(conc)}</button>` : ''}
+      <button type="button" class="u-b${conds.length || exh ? ' on' : ''}" onclick="uiGo('conditions-grid')">${conds.length || exh ? esc(conds.concat(exh ? ['Exhaustion ' + exh] : []).join(', ')) : 'Conditions'}</button>
+      <div class="u-rest"><button type="button" class="u-b" aria-haspopup="true" aria-expanded="false" id="ui-rest" onclick="uiRest(event)">Rest</button></div></div>`;
+    b.querySelector('#ui-amt').addEventListener('keydown', e => { if (e.key === 'Enter') uiHP('damage'); });
+    if (foc) $('ui-amt').focus();
+  }
+  function refresh() { if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; if (!on()) return; try { band(); setupLine(); } catch (e) { console.warn('[new look]', e); } }); }
+  window.uiHP = function (kind) {
+    const c = currentChar, n = parseInt($('ui-amt')?.value, 10) || 0; if (!c || n <= 0 || window._previewMode) { $('ui-amt')?.focus(); return; }
+    if (kind === 'temp') { c.hp_temp = Math.max(parseInt(c.hp_temp, 10) || 0, n); const t = $('hp-temp'); if (t) t.value = c.hp_temp; debouncedSave(); }
+    else { _hpDeltaTarget = null; _hpDeltaMode = kind; $('hp-delta-amount').value = n; confirmHPDelta(); }     // the sheet's own damage and healing
+    $('ui-amt').value = ''; if (document.querySelector('#page-quickplay.active')) try { renderQuickPlay(); } catch (e) {}
+    refresh();
+  };
+  window.uiGo = function (id) {
+    const e = $(id); if (!e) return; if (!document.querySelector('#page-main.active')) switchPage('main');
+    const x = $('cond-profs-expanded'); if (id === 'conditions-grid' && x && x.style.display === 'none') toggleProfPanelExpanded('cond');
+    setTimeout(() => { const p = e.closest('.panel') || e; const C = $('content'), r = p.getBoundingClientRect(), k = C.getBoundingClientRect(); C.scrollTop += r.top - k.top - 16; }, 40);
+  };
+  window.uiRest = function (ev) {
+    ev.stopPropagation(); const w = ev.currentTarget.parentElement, old = w.querySelector('.u-menu'); if (old) { old.remove(); $('ui-rest').setAttribute('aria-expanded', 'false'); return; }
+    w.insertAdjacentHTML('beforeend', `<div class="u-menu" role="menu"><button role="menuitem" onclick="doShortRest()">Short Rest<span>Brings back Short Rest uses. Spend Hit Dice after.</span></button><button role="menuitem" onclick="doLongRest()">Long Rest<span>HP to full, and everything a Long Rest brings back.</span></button><button role="menuitem" onclick="doDuskReset()">Dusk<span>Things that recharge at dusk.</span></button><button role="menuitem" onclick="doDawnReset()">Dawn<span>Things that recharge at dawn.</span></button></div>`);
+    $('ui-rest').setAttribute('aria-expanded', 'true');
+  };
+  const shut = () => { document.querySelectorAll('#ui-band .u-menu').forEach(m => m.remove()); $('ui-rest')?.setAttribute('aria-expanded', 'false'); refresh(); };
+  document.addEventListener('click', shut); document.addEventListener('keydown', e => { if (e.key === 'Escape') shut(); });
+
+  // ── the main sheet's panels, moved into the new order (and back) ──
+  const parked = [];
+  const park = (el, to) => { if (!el || !to) return; const m = document.createComment('ui'); el.replaceWith(m); to.appendChild(el); parked.push([el, m]); };
+  const panelOf = id => { const e = $(id); return e ? e.closest('.panel') : null; };
+  function arrange() {
+    const page = $('page-main'); if (!page || page.classList.contains('ui-on')) return;
+    if (!$('ui-cols')) page.insertAdjacentHTML('beforeend', `<details id="ui-setup"><summary><b>Character details</b><span id="ui-setup-line"></span><i></i></summary><div id="ui-setup-in"></div></details><div id="ui-cols"><div class="ui-l"></div><div class="ui-m"></div><div class="ui-r"></div></div>`);
+    const C = $('ui-cols'), L = C.querySelector('.ui-l'), M = C.querySelector('.ui-m'), R = C.querySelector('.ui-r');
+    let two = C.querySelector('.ui-two'); if (!two) { two = document.createElement('div'); two.className = 'ui-two'; }
+    park(panelOf('ci-name'), $('ui-setup-in'));
+    ['ability-block', 'saves-block', 'skills-block'].forEach(i => park(panelOf(i), L));
+    ['active-effects-strip', 'attacks-panel-body'].forEach(i => park(panelOf(i), M)); park($('ms-spellcasting-wrap'), M);
+    park(panelOf('conditions-grid'), M); M.appendChild(two); park(panelOf('hp-max'), two); park(panelOf('disp-ac'), two);
+    ['class-choices-body', 'ci-features'].forEach(i => park(panelOf(i), M));
+    ['resource-tracker-body', 'stored-rolls-body', 'exh-pips', 'boons-curses-list', 'tool-profs-block', 'lang-profs-block', 'qs-prof', 'dc-calc-result', 'cont-pips', 'drunk-pips'].forEach(i => park(panelOf(i), R));
+    // anything a later step added to the old columns comes along, so nothing can go missing
+    page.querySelectorAll('.main-left > *, .main-mid > *, .main-right > *').forEach(e => { if (e.classList.contains('modal-overlay') || !e.classList.contains('panel') && !e.querySelector('.panel')) return; if (e.querySelector('.panel') || e.classList.contains('panel')) park(e, e.closest('.main-mid') ? M : R); });
+    page.classList.add('ui-on'); measure();
+    $('ui-setup').ontoggle = () => setupLine();
+  }
+  function restore() { const page = $('page-main'); if (!page || !page.classList.contains('ui-on')) return; while (parked.length) { const [el, m] = parked.pop(); m.replaceWith(el); } page.classList.remove('ui-on'); }
+  let setupFor = null;
+  function setupLine() {
+    const d = $('ui-setup'), c = currentChar; if (!d || !c) return;
+    if (setupFor !== c.id) { setupFor = c.id; d.open = !(c.class && c.race); }       // open for a new character, folded once species and class are chosen
+    const race = c.race ? (PHB_RACES[c.race]?.name || c.race) : 'No species yet', sub = c.subrace && PHB_RACES[c.race]?.subraces ? '' : '';
+    const cls = getAllClasses().filter(e => e.class).map(e => `${PHB_CLASSES[String(e.class).toLowerCase()]?.name || e.class} ${(e.levels || []).length}${e.subclass ? ` (${e.subclass})` : ''}`).join(', ') || 'No class yet';
+    const t = `${cls}, ${race}${sub}`; const l = $('ui-setup-line'); if (l.textContent !== t) l.textContent = t; const i = d.querySelector('summary i'), w = d.open ? 'Close' : 'Edit'; if (i.textContent !== w) i.textContent = w;
+  }
+  function measure() { const C = $('ui-cols'), h = $('content'); if (!C || !h) return; const w = h.clientWidth - 40; C.dataset.w = w >= 1020 ? 3 : w >= 640 ? 2 : 1; }
+
+  window.uiApply = function () {
+    const app = $('app'), tabs = $('page-tabs'); if (!app || !tabs) return;
+    if (!$('ui-band')) { const b = document.createElement('div'); b.id = 'ui-band'; b.setAttribute('role', 'region'); b.setAttribute('aria-label', 'Vitals'); app.insertBefore(b, $('preview-banner')); }
+    if (!tabs.querySelector('.ui-ng')) GROUPS.forEach(([g], i) => { const h = document.createElement('div'); h.className = 'ui-ng'; h.dataset.g = i; h.textContent = g; tabs.appendChild(h); });
+    const lg = document.querySelector('#page-spells > .panel'); if (lg && !lg.querySelector('.ui-legb') && /Legend/.test(lg.textContent)) { lg.classList.add('ui-leg');
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'ui-legb'; b.setAttribute('aria-expanded', 'false'); b.textContent = 'What the symbols mean \u25B8';
+      b.onclick = () => { const o = lg.classList.toggle('open'); b.setAttribute('aria-expanded', o); b.textContent = 'What the symbols mean ' + (o ? '\u25BE' : '\u25B8'); }; lg.firstElementChild.prepend(b); }
+    tabs.querySelectorAll('.page-tab').forEach(t => { t.title = t.dataset.full || t.textContent.trim(); });
+    if (on()) { arrange(); sig = ''; refresh(); } else { restore(); document.body.classList.remove('ui-noband'); }
+  };
+  // keep the bar in step with the sheet
+  ['debouncedSave', 'autoSave', 'renderConditions', 'renderExhaustion', 'recalcAll', 'updateCharSummary', 'switchPage', 'enterApp', 'handleRemoteCharUpdate', 'applyAtlasChange', 'renderDeathSaves', 'updateWildShapeTabVisibility'].forEach(fn => {
+    const o = window[fn]; if (typeof o !== 'function') return; window[fn] = function () { const r = o.apply(this, arguments); refresh(); return r; };
+  });
+  document.addEventListener('change', refresh, true); document.addEventListener('click', () => setTimeout(refresh, 0), true);
+  if (window.ResizeObserver && $('content')) new ResizeObserver(measure).observe($('content'));
+  new MutationObserver(() => uiApply()).observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });     // phone layout switched on or off
+  applySheetLook();
+})();
 </script>
 </body>
 </html>
