@@ -13826,6 +13826,32 @@ function syncOpenCharAfterDmWrite(id, fields, putResult) {
 // / remote tells apart "they changed it" (take theirs) from "I changed it"
 // (keep mine), field by field, for every field - not a hand-kept list.
 let _syncBase = null;   // { id, sha, obj }
+// An ID for an item saved before items had IDs. Worked out from the character, the item's name and its place among
+// same-named items, so a phone and a computer opening the same old save agree on it. (Random IDs made the merge
+// below see two different items, and list the same gear twice.)
+function _stableUid(prefix, char, item, list) {
+  const used = new Set(), nm = String(item?.name || 'item'); let nth = 0, before = true;
+  (list || []).forEach(x => { if (x === item) { before = false; return; } if (x?._uid) used.add(x._uid); else if (before && String(x?.name || 'item') === nm) nth++; });
+  for (;; nth++) {
+    let h1 = 0x811c9dc5, h2 = 0x1b873593; const t = [char?.id || '', nm, nth].join('|');
+    for (let i = 0; i < t.length; i++) { const c = t.charCodeAt(i); h1 = Math.imul(h1 ^ c, 0x01000193); h2 = Math.imul(h2 ^ c, 0x5bd1e995) ^ (h2 >>> 15); }
+    const id = prefix + ((h1 >>> 0).toString(36) + (h2 >>> 0).toString(36)).padStart(8, '0').slice(0, 13);
+    if (!used.has(id)) return id;
+  }
+}
+window._stableUid = _stableUid;
+// the same tidy-up the open sheet does to old gear, on a copy of a saved file, so like is compared with like
+function _syncTidy(obj) {
+  try {
+    const o = JSON.parse(JSON.stringify(obj));
+    if (typeof gearLinkRows === 'function') gearLinkRows(o);
+    (o.magicItems || []).forEach(it => { if (!it || typeof it !== 'object') return;
+      if (it.quantity === undefined || it.quantity === null) it.quantity = 1;
+      if (it.weight === undefined || it.weight === null) it.weight = '';
+      if (!it._uid) it._uid = _stableUid('mi_', o, it, o.magicItems); });
+    return o;
+  } catch (e) { return obj; }
+}
 function _setSyncBase(sha, obj) {
   if (!currentChar?.id || !sha || !obj) { return; }
   try { _syncBase = { id: currentChar.id, sha, obj: JSON.parse(JSON.stringify(obj)) }; } catch (e) { _syncBase = null; }
@@ -13892,7 +13918,7 @@ function _m3(base, local, remote, topKey, preferLocal) {
 // the older field-list merge), else { changed: [top-level keys updated] }.
 function threeWayAdopt(fresh, prevSha, opts) {
   if (!currentChar || !fresh || !_syncBase || _syncBase.id !== currentChar.id || !prevSha || _syncBase.sha !== prevSha) return null;
-  const base = _syncBase.obj, changed = [];
+  const base = _syncTidy(_syncBase.obj), changed = []; fresh = _syncTidy(fresh);
   new Set([...Object.keys(base), ...Object.keys(fresh)]).forEach(k => {
     if (k === 'id') return;
     const before = currentChar[k];
@@ -14452,6 +14478,8 @@ window.sheetPref = sheetPref; window.setSheetPref = setSheetPref; window.onSheet
 const _pageScrollPos = {};
 
 // a rarity as a short badge (the first four letters gave VERY, LEGE and UNCO)
+// a class choice's option by name, not by its stored code ("Primal Strike", not primal_strike)
+function _choiceOptName(def, v) { const o = (def.options || []).find(x => x && typeof x === 'object' && x.value === v); return o ? (o.label || o.name || v) : v; }
 function rarityBadge(r) { return ({ common: 'COMMON', uncommon: 'UNCOM', rare: 'RARE', 'very rare': 'V. RARE', legendary: 'LEGEND', artifact: 'ARTIF' })[String(r || '').toLowerCase()] || String(r || 'ITEM').slice(0, 7).toUpperCase(); }
 
 function switchPage(page) {
@@ -14526,7 +14554,7 @@ function switchPage(page) {
     const _swBgKey = _swBgEl?.getAttribute('data-bgval') || currentChar.background || '';
     const _swBg = _swBgKey
       ? (PHB_BACKGROUNDS[_swBgKey] || PHB_BACKGROUNDS[_swBgKey.toLowerCase()]
-         || Object.values(PHB_BACKGROUNDS).find(b => b.name?.toLowerCase() === _swBgKey.toLowerCase()))
+         || _bgByName(_swBgKey))
       : null;
     if (_swBg) renderBackgroundInfo(_swBg);
     applyBackgroundDefaults(_swBgKey);
@@ -16460,7 +16488,7 @@ async function dmLoadAdminCharList() {
             </div>
             <div style="display:flex;gap:5px">
               <button class="tbtn" style="font-size:9px;padding:3px 8px" onclick="dmLoadChar('${id}')">Open</button>
-              <button class="tbtn" style="font-size:9px;padding:3px 8px;border-color:var(--amber);color:var(--amber)" onclick="dmResetPIN('${id}','${(c.charName||id).replace(/'/g,"\'")}')">Reset PIN</button>
+              <button class="tbtn" style="font-size:9px;padding:3px 8px;border-color:var(--amber);color:var(--amber)" onclick="dmResetPIN('${id}','${(c.charName||id).replace(/'/g,"\\'")}')">Reset PIN</button>
             </div>
           `;
           listEl.appendChild(row);
@@ -31906,7 +31934,7 @@ function getExpectedLanguageChoiceCount() {
   const bgKey = currentChar.background;
   const bg = bgKey
     ? (PHB_BACKGROUNDS[bgKey] || PHB_BACKGROUNDS[bgKey.toLowerCase()]
-       || Object.values(PHB_BACKGROUNDS).find(b => b.name?.toLowerCase() === bgKey.toLowerCase()))
+       || _bgByName(bgKey))
     : null;
   if (bg?.langExtra) total += bg.langExtra;
   return total + getClassLanguageChoiceCount();
@@ -35980,7 +36008,9 @@ function populateMainSheet() {
           if (!currentChar) return;
           if (!currentChar._textareaSizes) currentChar._textareaSizes = {};
           if (window._previewMode) return;   // read-only preview: no bookkeeping writes
-          currentChar._textareaSizes[ta.id] = Math.round(ta.getBoundingClientRect().height);
+          const h = Math.round(ta.getBoundingClientRect().height);
+          if (!h || h === currentChar._textareaSizes[ta.id] || document.documentElement.classList.contains('m-ui')) return;   // hidden, unchanged, or a phone (its sizes are not the computer's)
+          currentChar._textareaSizes[ta.id] = h;
           debouncedSave();
         }, 400);
       }).observe(ta);
@@ -47418,7 +47448,7 @@ function ensureMagicItems() {
     // Needed as a stable reference for the container-storage system (an
     // item's containerUid points at this) - previously only backfilled by
     // the weapon/armor linking sync, which not every magic item goes through.
-    if (!item._uid) item._uid = 'mi_' + Math.random().toString(36).slice(2, 10);
+    if (!item._uid) item._uid = _stableUid('mi_', currentChar, item, currentChar.magicItems);
   });
   syncMagicItemGrantedResources();
   if (typeof syncFeatCatalogGrantedResources === 'function') syncFeatCatalogGrantedResources();
@@ -47770,7 +47800,7 @@ function syncMagicWeaponsToInventory() {
     if (!item.isWeapon || item.isAmmo) return; // ammo bonuses are handled separately
     if (!item.equipped || !item.weaponKey) return;
     if (item.attunement && !item.attuned) return;
-    if (!item._uid) item._uid = 'mi_' + Math.random().toString(36).slice(2, 10);
+    if (!item._uid) item._uid = _stableUid('mi_', currentChar, item, currentChar.magicItems);
     activeUids.add(item._uid);
 
     const bonus = getMagicItemBonusValue(item);
@@ -47870,7 +47900,7 @@ function syncMagicArmorToInventory() {
   ensureMagicItems();
   const item = currentChar.magicItems.find(i => i.isArmour && i.type !== 'shield' && i.equipped && i.armourKey);
   if (item) {
-    if (!item._uid) item._uid = 'mi_' + Math.random().toString(36).slice(2, 10);
+    if (!item._uid) item._uid = _stableUid('mi_', currentChar, item, currentChar.magicItems);
     currentChar.ac_armor_key = item.armourKey;
     currentChar._acArmorFromMagicItem = item._uid;
   } else if (currentChar._acArmorFromMagicItem) {
@@ -47880,7 +47910,7 @@ function syncMagicArmorToInventory() {
 
   const shieldItem = currentChar.magicItems.find(i => i.isArmour && isShieldItemType(i.type) && i.equipped);
   if (shieldItem) {
-    if (!shieldItem._uid) shieldItem._uid = 'mi_' + Math.random().toString(36).slice(2, 10);
+    if (!shieldItem._uid) shieldItem._uid = _stableUid('mi_', currentChar, shieldItem, currentChar.magicItems);
     currentChar._acShieldFromMagicItem = shieldItem._uid;
     // Equipping a magic shield item means the character is now holding a
     // shield - turn on the base +2 shield bonus too, not just record which
@@ -53246,8 +53276,8 @@ function renderClassChoices() {
           displayVal = linkedItem ? `✦ ${linkedItem.customName || linkedItem.name}` : '';
         } else {
           displayVal = Array.isArray(savedVal)
-            ? savedVal.map(v => typeof v === 'string' ? v : (v.name || v.cantrip || '')).filter(Boolean).join(', ')
-            : String(savedVal);
+            ? savedVal.map(v => typeof v === 'string' ? _choiceOptName(def, v) : (v.name || v.cantrip || '')).filter(Boolean).join(', ')
+            : String(_choiceOptName(def, savedVal));
         }
         if (displayVal) _summaryParts.push({ label: def.label, value: displayVal });
       }
@@ -53274,7 +53304,7 @@ function renderClassChoices() {
       if (choiceEl.dataset.unfilled === '1') unsetCount++;
       const savedVal = currentChar.class_choices[def.id];
       if (savedVal != null && (!Array.isArray(savedVal) || savedVal.length)) {
-        const displayVal = Array.isArray(savedVal) ? savedVal.join(', ') : String(savedVal);
+        const displayVal = Array.isArray(savedVal) ? savedVal.map(v => _choiceOptName(def, v)).join(', ') : String(_choiceOptName(def, savedVal));
         if (displayVal) _summaryParts.push({ label: def.label, value: displayVal });
       }
     });
@@ -56778,7 +56808,7 @@ function renderResourceEntry(def, level, prof) {
   let html = `<div class="resource-header">
     <span class="resource-name" style="cursor:pointer"
       data-tt="${_ttDesc}" data-tt-name="${_ttName}" data-tt-meta="${_ttMeta}"
-      onclick="openResourceDetail(${_escAttr(_ttName)}, ${_escAttr(_ttDesc)}, ${_escAttr(_ttMeta)}, ${def.isCustom ? `'${def.id}'` : 'null'}, ${(!def.isCustom && !def._spellKey) ? `'${_ttJumpName}'` : 'null'}, ${def._spellKey ? `'${def._spellKey}'` : 'null'}, ${def._overrideKey ? _escAttr(def._overrideKey) : 'null'})">${def.name||def.label}${_dieBadge}</span>
+      onclick="openResourceDetail(${_escAttr(def.name||def.label||'')}, ${_escAttr(resolveResourceFeatureDesc(def) ?? def.desc ?? '')}, ${_escAttr(_ttMeta)}, ${def.isCustom ? `'${def.id}'` : 'null'}, ${(!def.isCustom && !def._spellKey) ? `'${_ttJumpName}'` : 'null'}, ${def._spellKey ? `'${def._spellKey}'` : 'null'}, ${def._overrideKey ? _escAttr(def._overrideKey) : 'null'})">${def.name||def.label}${_dieBadge}</span>
     <span style="display:flex;align-items:center;gap:5px">
       <span class="resource-recovery ${recovery}">${recLabel}</span>
       ${(def.isCustom && !def._builtin && (!def._autoManaged || isDM)) ? `<span style="cursor:pointer;color:var(--text3);font-size:12px;line-height:1;padding:0 2px" title="${def._autoManaged ? 'DM override - normally auto-managed by the item/feat that grants it' : 'Edit this resource'}" onclick="event.stopPropagation();openEditCustomResource('${def.id}')">&#9998;</span>` : ''}
@@ -58883,12 +58913,26 @@ function onBackgroundChange() {
   const _bgNorm = PHB_BACKGROUNDS[_bgKey2] ? _bgKey2 : (_bgKey2.toLowerCase());
   if (PHB_BACKGROUNDS[_bgNorm]) currentChar.background = _bgNorm;
 }
+// The character's own custom background can share a book background's name (a leftover custom "Merchant"). Until the
+// book's version has loaded, only use the custom one if it is the one this character's skills came from.
+function _customBgFor(bgKey) {
+  const cu = PHB_BACKGROUNDS.custom; if (!cu || cu.name?.toLowerCase() !== String(bgKey).toLowerCase()) return null;
+  const had = currentChar?._bgSkills || []; if (!had.length) return cu;
+  const own = cu.skillKeys || (cu.skills || []).map(s => s.toLowerCase().replace(/ /g, '_'));
+  return own.length === had.length && own.every(k => had.includes(k)) ? cu : null;
+}
+function _bgByName(name) {
+  const n = String(name || '').toLowerCase(); if (!n) return undefined;
+  const own = (currentChar?._bgSkills || []).length ? _customBgFor(n) : null;
+  return own || Object.entries(PHB_BACKGROUNDS).find(([k, b]) => k !== 'custom' && b !== PHB_BACKGROUNDS.custom && b.name?.toLowerCase() === n)?.[1] || _customBgFor(n) || undefined;
+}
+window._bgByName = _bgByName;
 function applyBackgroundDefaults(bgKey) {
   if (!currentChar || !bgKey) return;
   // Try exact key first, then lowercase, then display name match
   const bg = PHB_BACKGROUNDS[bgKey]
           || PHB_BACKGROUNDS[bgKey.toLowerCase()]
-          || Object.values(PHB_BACKGROUNDS).find(b => b.name?.toLowerCase() === bgKey.toLowerCase());
+          || _bgByName(bgKey);
   if (!bg) return;
   // Normalise stored key to lowercase
   const normKey = Object.keys(PHB_BACKGROUNDS).find(k =>
@@ -59000,7 +59044,7 @@ function renderBackgroundEquipmentChoice(bgKey, containerId) {
   const container = document.getElementById(containerId);
   if (!container) return;
   const bg = PHB_BACKGROUNDS[bgKey] || PHB_BACKGROUNDS[bgKey?.toLowerCase?.()]
-          || Object.values(PHB_BACKGROUNDS).find(b => b.name?.toLowerCase() === bgKey?.toLowerCase());
+          || _bgByName(bgKey);
   if (!bg) { container.innerHTML = ''; return; }
   const normKey = Object.keys(PHB_BACKGROUNDS).find(k => PHB_BACKGROUNDS[k] === bg) || bgKey;
   const applied = (currentChar?._bgEquipChoice?.bgKey === normKey) ? currentChar._bgEquipChoice.choice : null;
@@ -59218,7 +59262,7 @@ function openStartingEquipModal() {
     const bgKey = currentChar?.background;
     const bg = bgKey
       ? (PHB_BACKGROUNDS[bgKey] || PHB_BACKGROUNDS[bgKey.toLowerCase()]
-         || Object.values(PHB_BACKGROUNDS).find(b => b.name?.toLowerCase() === bgKey.toLowerCase()))
+         || _bgByName(bgKey))
       : null;
     if (bg) {
       const bgNormKey = Object.keys(PHB_BACKGROUNDS).find(k => PHB_BACKGROUNDS[k] === bg) || bgKey;
@@ -59240,7 +59284,7 @@ function getStartingEquipStatusText() {
   const bgKeyRaw = currentChar?.background;
   const bg = bgKeyRaw
     ? (PHB_BACKGROUNDS[bgKeyRaw] || PHB_BACKGROUNDS[bgKeyRaw.toLowerCase()]
-       || Object.values(PHB_BACKGROUNDS).find(b => b.name?.toLowerCase() === bgKeyRaw.toLowerCase()))
+       || _bgByName(bgKeyRaw))
     : null;
   const bgNormKey = bg ? (Object.keys(PHB_BACKGROUNDS).find(k => PHB_BACKGROUNDS[k] === bg) || bgKeyRaw) : null;
   const bgDone = bg && currentChar?._bgEquipChoice?.bgKey === bgNormKey;
@@ -60425,7 +60469,7 @@ function getFeatSlots() {
   const bgKey = currentChar.background;
   const bg    = bgKey
     ? (PHB_BACKGROUNDS[bgKey] || PHB_BACKGROUNDS[bgKey.toLowerCase()] ||
-       Object.values(PHB_BACKGROUNDS).find(b => b.name?.toLowerCase() === bgKey.toLowerCase()))
+       _bgByName(bgKey))
     : null;
   if (bg) {
     slots.push({
@@ -60750,7 +60794,7 @@ function renderOriginFeatPicker(slot, dec, pfx = '') {
               ${featOptionLabelForDropdown(n)}${featPrereqWarningMarker(n)}</div>`).join('')}
           </div>
         </div>
-        ${needsCfg ? `<button class="tbtn" style="font-size:9px;padding:2px 8px;${hasCfg?'border-color:var(--gold);color:var(--gold)':''}" onclick="openFeatConfigModal('${slot.id}','${val.replace(/'/g,"\'")}')" title="${hasCfg?'Edit feat options':'Configure feat options'}">&#9881; ${hasCfg?'Edit':'Config'}</button>` : ''}
+        ${needsCfg ? `<button class="tbtn" style="font-size:9px;padding:2px 8px;${hasCfg?'border-color:var(--gold);color:var(--gold)':''}" onclick="openFeatConfigModal('${slot.id}','${val.replace(/'/g,"\\'")}')" title="${hasCfg?'Edit feat options':'Configure feat options'}">&#9881; ${hasCfg?'Edit':'Config'}</button>` : ''}
         ${val ? `<button class="tbtn" style="font-size:9px;padding:2px 8px" title="View full feat details" onclick="openFeatInfoModal('${val.replace(/'/g,"\\'")}')">&#8505; Info</button>` : ''}
       </div>
       ${prereq ? `<div style="font-family:var(--font-ui);font-size:10px;margin-bottom:4px">${renderPrereqLine(prereq, valKey)}</div>` : ''}
@@ -60844,13 +60888,13 @@ function renderFeatPicker(slot, dec, pfx = '') {
             style="width:100%;box-sizing:border-box"/>
           <div id="fp-list-${domId}" style="display:none;position:absolute;top:100%;left:0;right:0;max-height:220px;overflow-y:auto;background:var(--bg2);border:1px solid var(--accent);border-top:none;border-radius:0 0 var(--radius) var(--radius);z-index:999;box-shadow:0 4px 16px rgba(0,0,0,.4)">
             ${filteredOpts.map(n => `<div class="fp-opt" data-slot="${domId}" data-val="${n.replace(/"/g,'&quot;')}"
-              onmousedown="selectFeatPickerOpt('${domId}','${slot.id}','${n.replace(/'/g,"\'")}')"
+              onmousedown="selectFeatPickerOpt('${domId}','${slot.id}','${n.replace(/'/g,"\\'").replace(/"/g,'&quot;')}')"
               style="padding:7px 10px;font-family:var(--font-body);font-size:12px;color:var(--text2);cursor:pointer;${val===n?'background:var(--bg3);color:var(--accent);':''}"
               onmouseover="this.style.background='var(--bg3)'" onmouseout="this.style.background='${val===n?'var(--bg3)':'transparent'}'">
               ${featOptionLabelForDropdown(n)}${featPrereqWarningMarker(n)}</div>`).join('')}
           </div>
         </div>
-        ${needsCfg ? `<button class="tbtn" style="font-size:9px;padding:2px 8px;${hasCfg?'border-color:var(--gold);color:var(--gold)':''}" onclick="openFeatConfigModal('${slot.id}','${val.replace(/'/g,"\'")}')" title="${hasCfg?'Edit feat options':'Configure feat options'}">&#9881; ${hasCfg?'Edit':'Config'}</button>` : ''}
+        ${needsCfg ? `<button class="tbtn" style="font-size:9px;padding:2px 8px;${hasCfg?'border-color:var(--gold);color:var(--gold)':''}" onclick="openFeatConfigModal('${slot.id}','${val.replace(/'/g,"\\'")}')" title="${hasCfg?'Edit feat options':'Configure feat options'}">&#9881; ${hasCfg?'Edit':'Config'}</button>` : ''}
         ${val ? `<button class="tbtn" style="font-size:9px;padding:2px 8px" title="View full feat details" onclick="openFeatInfoModal('${val.replace(/'/g,"\\'")}')">&#8505; Info</button>` : ''}
         <button class="tbtn" style="font-size:9px;padding:2px 7px;color:var(--text3)" onclick="chooseFeatSlot('${slot.id}', null)" title="Change to ASI">⇄ ASI</button>
       </div>
@@ -60877,7 +60921,7 @@ function renderFeatPicker(slot, dec, pfx = '') {
           + '<div style="font-family:var(--font-ui);font-size:9px;color:var(--amber);letter-spacing:.5px;margin-bottom:3px">✦ SPELL GRANTS</div>'
           + '<div style="font-family:var(--font-body);font-size:11px;color:var(--text2);margin-bottom:4px">' + (names.length ? names.join(', ') : 'No spells chosen yet') + '</div>'
           + '<button class="tbtn" style="font-size:9px;padding:1px 8px" '
-          + 'onclick="openFeatSpellPicker(' + "'" + slot.id + "'" + ',' + "'" + val.replace(/'/g,"\'") + "'" + ',SPELL_FEATS[' + "'" + fk + "'" + '])">'
+          + 'onclick="openFeatSpellPicker(' + "'" + slot.id + "'" + ',' + "'" + val.replace(/'/g,"\\'") + "'" + ',SPELL_FEATS[' + "'" + fk + "'" + '])">'
           + '✦ Choose Spells</button>'
           + '</div>';
       })()}
@@ -61264,7 +61308,7 @@ function applyFeatSlotEffects() {
   const _bgKeyFSE = currentChar.background;
   const _bgFSE = _bgKeyFSE
     ? (PHB_BACKGROUNDS[_bgKeyFSE] || PHB_BACKGROUNDS[_bgKeyFSE.toLowerCase()] ||
-       Object.values(PHB_BACKGROUNDS).find(b => b.name?.toLowerCase() === _bgKeyFSE.toLowerCase()))
+       _bgByName(_bgKeyFSE))
     : null;
   const bgFeatName = (_bgFSE?.originFeat || _bgFSE?.feat || currentChar._bgOriginFeat || null);
   const bgFeat = bgFeatName ? [bgFeatName.toLowerCase()] : [];
@@ -65594,7 +65638,7 @@ function populateFeaturesTab() {
         const _names = _bgFeatExisting.map(k => { const s = PHB_SPELL_LIST.find(x=>x.key===k); return s?s.name:k; });
         _bgFeatDesc += (_bgFeatDesc ? ' | ' : '') + 'Chosen: ' + _names.join(', ');
       } else {
-        _bgFeatDesc += (_bgFeatDesc ? ' | ' : '') + '<button class="btn-sm" style="font-size:9px;padding:2px 8px;cursor:pointer;background:var(--accent);border:none;border-radius:var(--radius);color:#000;font-weight:600" onclick="openFeatSpellPicker(\'' + _bgFeatSlotId + '\',\'' + originFeatName.replace(/'/g,"\'") + '\',SPELL_FEATS[\'' + _bgFeatFk + '\'])">✦ Choose Spells</button>';
+        _bgFeatDesc += (_bgFeatDesc ? ' | ' : '') + '<button class="btn-sm" style="font-size:9px;padding:2px 8px;cursor:pointer;background:var(--accent);border:none;border-radius:var(--radius);color:#000;font-weight:600" onclick="openFeatSpellPicker(\'' + _bgFeatSlotId + '\',\'' + originFeatName.replace(/'/g,"\\'") + '\',SPELL_FEATS[\'' + _bgFeatFk + '\'])">✦ Choose Spells</button>';
       }
     }
     entries.push({
@@ -65641,7 +65685,7 @@ function populateFeaturesTab() {
         const _names = _featExisting.map(k => { const s = PHB_SPELL_LIST.find(x=>x.key===k); return s?s.name:k; });
         _featDesc += ' | Chosen: ' + _names.join(', ');
       } else {
-        _featDesc += ' | <button class="btn-sm" style="font-size:9px;padding:2px 8px;cursor:pointer;background:var(--accent);border:none;border-radius:var(--radius);color:#000;font-weight:600" onclick="openFeatSpellPicker(\'' + _featSlotId + '\',\'' + f.name.replace(/'/g,"\'") + '\',SPELL_FEATS[\'' + _featFk + '\'])">✦ Choose Spells</button>';
+        _featDesc += ' | <button class="btn-sm" style="font-size:9px;padding:2px 8px;cursor:pointer;background:var(--accent);border:none;border-radius:var(--radius);color:#000;font-weight:600" onclick="openFeatSpellPicker(\'' + _featSlotId + '\',\'' + f.name.replace(/'/g,"\\'") + '\',SPELL_FEATS[\'' + _featFk + '\'])">✦ Choose Spells</button>';
       }
     }
     // Any feat with "[Origin]" in its name is, by 2024 rules definition,
@@ -65741,7 +65785,7 @@ function populateFeaturesTab() {
         if (_existingNames.length) {
           _spellDesc = (desc ? desc + ' | ' : '') + 'Chosen: ' + _existingNames.join(', ');
         } else {
-          _spellDesc = (desc ? desc + ' | ' : '') + '<button class="btn-sm" style="font-size:9px;padding:2px 8px;cursor:pointer;background:var(--accent);border:none;border-radius:var(--radius);color:#000;font-weight:600" onclick="openFeatSpellPicker(\'' + _slotId + '\',\'' + displayVal.replace(/'/g,"\'") + '\',SPELL_FEATS[\'' + _fk + '\'])">✦ Choose Spells</button>';
+          _spellDesc = (desc ? desc + ' | ' : '') + '<button class="btn-sm" style="font-size:9px;padding:2px 8px;cursor:pointer;background:var(--accent);border:none;border-radius:var(--radius);color:#000;font-weight:600" onclick="openFeatSpellPicker(\'' + _slotId + '\',\'' + displayVal.replace(/'/g,"\\'") + '\',SPELL_FEATS[\'' + _fk + '\'])">✦ Choose Spells</button>';
         }
       }
 
@@ -66943,7 +66987,7 @@ window.quickStartOpenSpellModal = quickStartOpenSpellModal;
 
 function renderQuickStartItemsStep(body) {
   const bgKey = currentChar.background;
-  const bg = bgKey ? (PHB_BACKGROUNDS[bgKey] || PHB_BACKGROUNDS[bgKey.toLowerCase()] || Object.values(PHB_BACKGROUNDS).find(b => b.name?.toLowerCase() === bgKey.toLowerCase())) : null;
+  const bg = bgKey ? (PHB_BACKGROUNDS[bgKey] || PHB_BACKGROUNDS[bgKey.toLowerCase()] || _bgByName(bgKey)) : null;
   const bgNormKey = bg ? (Object.keys(PHB_BACKGROUNDS).find(k => PHB_BACKGROUNDS[k] === bg) || bgKey) : bgKey;
   const clsKey = getCharClassKey();
   const hasClsEquip = clsKey && CLASS_STARTING_EQUIPMENT[clsKey];
@@ -71984,10 +72028,7 @@ window.qpSlot = qpSlot;
 // the page the sheet opens on.
 function applyQuickPlayTab(onOpen) {
   const tab = document.getElementById('tab-quickplay');
-  const on = !!currentChar;
-  if (tab) tab.style.display = on ? '' : 'none';
-  const active = document.querySelector('.page.active')?.id;
-  if (!on && active === 'page-quickplay') switchPage('main');
+  if (tab) tab.style.display = 'none';          // Quick Play is retired (step 96): its action list is part of the main sheet
 }
 window.applyQuickPlayTab = applyQuickPlayTab;
 
@@ -72334,7 +72375,7 @@ function renderQuickPlay() {
   if (!body || !currentChar) return;
   let Q;
   try { Q = window._qpData = _qpBuild(); }
-  catch (e) { body.innerHTML = `<div style="padding:16px;color:var(--red)">Couldn't build Quick Play: ${_qpE(e.message)}</div>`; console.warn(e); return; }
+  catch (e) { body.innerHTML = `<div style="padding:16px;color:var(--red)">Couldn't build the list: ${_qpE(e.message)}</div>`; console.warn(e); return; }
   const c = Q.c;
   // every card folds from its heading
   const card = (title, sub, inner) => { const slug = String(title).toLowerCase().replace(/[^a-z]+/g, '-'); const shut = !!_qpShut()[slug];
@@ -73095,7 +73136,7 @@ async function exportQuickPlayPdf(opts) {
   opts = opts || {};
   const btn = document.getElementById('pdf-export-btn'); if (btn) btn.disabled = true;
   try {
-    toast('Building Quick Play PDF...');
+    toast('Building the play summary...');
     const L = await pdfLoadLib();
     renderQuickPlay();                                     // fresh numbers, read below
     const Q = window._qpData, c = currentChar;
@@ -73135,7 +73176,7 @@ async function exportQuickPlayPdf(opts) {
     const para = (x, yy, t, width, size = 7.5, f = F, color = BLACK, lead) => { lead = lead || size * 1.25; wrap(t, size, width, f).forEach(ln => { ensure(lead); text(x, yy = y, ln, size, f, color); y -= lead; }); return y; };
     const line = (x1, y1, x2, y2, color = LIGHT, th = .6) => page.drawLine({ start: { x: x1, y: y1 }, end: { x: x2, y: y2 }, color, thickness: th });
     const rect = (x, yy, ww, hh, color = GREY, th = .7) => page.drawRectangle({ x, y: yy, width: ww, height: hh, borderColor: color, borderWidth: th });
-    const footer = () => text(M, M - 14, `Quick Play sheet \u00b7 ${c.charName || ''} \u00b7 page ${pageNo}`, 6.5, F, GREY);
+    const footer = () => text(M, M - 14, `Play summary \u00b7 ${c.charName || ''} \u00b7 page ${pageNo}`, 6.5, F, GREY);
     const newPage = () => {
       if (page) footer();
       page = doc.addPage([W, H]); pages.push(page); pageNo++; y = H - M - 10;
@@ -73606,16 +73647,16 @@ async function exportQuickPlayPdf(opts) {
       });
     } catch (e) { console.warn('[quick play pdf] links', e); }
     footer();
-    pages.forEach((pg, i) => pg.drawText(`of ${pages.length}`, { x: M + w(`Quick Play sheet \u00b7 ${c.charName || ''} \u00b7 page ${i + 1}`, 6.5) + 3, y: M - 14, size: 6.5, font: F, color: GREY }));
+    pages.forEach((pg, i) => pg.drawText(`of ${pages.length}`, { x: M + w(`Play summary \u00b7 ${c.charName || ''} \u00b7 page ${i + 1}`, 6.5) + 3, y: M - 14, size: 6.5, font: F, color: GREY }));
     form.updateFieldAppearances(F);
-    doc.setTitle(`${c.charName || 'Character'} - Quick Play`);
+    doc.setTitle(`${c.charName || 'Character'} - Play summary`);
     const out = await doc.save();
     window._qpPdfLast = out;
-    pdfDownload(out, `${(c.charName || 'character').replace(/[^\w\- ]+/g, '').trim() || 'character'} - Quick Play.pdf`);
-    toast('Quick Play PDF ready');
+    pdfDownload(out, `${(c.charName || 'character').replace(/[^\w\- ]+/g, '').trim() || 'character'} - Play summary.pdf`);
+    toast('Play summary ready');
   } catch (e) {
     console.error('[quick play pdf]', e);
-    toast('Quick Play PDF failed: ' + e.message, 'error');
+    toast('Play summary failed: ' + e.message, 'error');
   } finally { if (btn) btn.disabled = false; }
 }
 window.exportQuickPlayPdf = exportQuickPlayPdf;
@@ -73633,9 +73674,9 @@ window.exportQuickPlayPdf = exportQuickPlayPdf;
     m.style.cssText = `position:fixed;z-index:10000;top:${r.bottom / (window.sheetZoom ? sheetZoom() : 1) + 6}px;left:${Math.max(8, Math.min(r.left, window.innerWidth - 230 * (window.sheetZoom ? sheetZoom() : 1)) / (window.sheetZoom ? sheetZoom() : 1))}px;width:220px;background:var(--bg2);border:1px solid var(--border);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.5);padding:6px;display:flex;flex-direction:column;gap:4px`;
     const opt = (label, sub, fn) => { const b = document.createElement('button'); b.className = 'tbtn'; b.style.cssText = 'text-align:left;padding:8px 10px;line-height:1.3';
       b.innerHTML = `${label}<div style="font-size:9px;color:var(--text3);text-transform:none;letter-spacing:0">${sub}</div>`; b.onclick = () => { m.remove(); fn(); }; return b; };
-    m.appendChild(opt('Quick Play sheet', 'A4, white - best for printing, fillable', () => exportQuickPlayPdf()));
-    m.appendChild(opt('Quick Play sheet - theme, light', 'A4, your theme\'s light colours, fillable', () => exportQuickPlayPdf({ theme: 'light' })));
-    m.appendChild(opt('Quick Play sheet - theme, dark', 'A4, your theme\'s dark colours - for screens, uses a lot of ink', () => exportQuickPlayPdf({ theme: 'dark' })));
+    m.appendChild(opt('Play summary', 'A4, white - best for printing, fillable', () => exportQuickPlayPdf()));
+    m.appendChild(opt('Play summary - theme, light', 'A4, your theme\'s light colours, fillable', () => exportQuickPlayPdf({ theme: 'light' })));
+    m.appendChild(opt('Play summary - theme, dark', 'A4, your theme\'s dark colours - for screens, uses a lot of ink', () => exportQuickPlayPdf({ theme: 'dark' })));
     m.appendChild(opt('Full character sheet', 'every page, every detail', () => full()));
     document.body.appendChild(m);
     setTimeout(() => document.addEventListener('click', function off(e) { if (!m.contains(e.target)) { m.remove(); document.removeEventListener('click', off); } }), 0);
@@ -77585,9 +77626,11 @@ const THEME_PACK_2 = [{"key": "ember", "label": "Ember", "swatch": "#f08a3c"}, {
 const SHEET_LOOK_DEFAULT = 'new';   // 'new' (the 2027 redesign, step 95), 'square' (Quick Play look, squared), 'qp' (Quick Play look, rounded) or 'classic'
 function getSheetLook() { const v = sheetPref('look'); return ['new', 'classic', 'qp', 'square'].includes(v) ? v : SHEET_LOOK_DEFAULT; }
 function applySheetLook() {
-  document.body.classList.toggle('qp-look', getSheetLook() !== 'classic');
-  document.body.classList.toggle('qp-square', getSheetLook() === 'square');
-  document.body.classList.toggle('ui-new', getSheetLook() === 'new');
+  // phones have one layout, in the New style; the older styles are for bigger screens
+  const ph = document.documentElement.classList.contains('m-ui'), lk = ph ? 'new' : getSheetLook();
+  document.body.classList.toggle('qp-look', lk !== 'classic');
+  document.body.classList.toggle('qp-square', lk === 'square');
+  document.body.classList.toggle('ui-new', lk === 'new');
   try { if (window.uiApply) uiApply(); } catch (e) { console.warn('[new look]', e); }
   document.querySelectorAll('#sheet-look-row [data-look]').forEach(b => b.classList.toggle('on', b.dataset.look === getSheetLook()));
   try { if (typeof qpPinBar === 'function') qpPinBar(); } catch (e) {}
@@ -78919,17 +78962,19 @@ window.renderScrollsSpellPanel = renderScrollsSpellPanel;
   const $ = id => document.getElementById(id);
   const esc = s => String(s ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
   let tempFull = false;
-  const small = () => window.innerWidth <= PHONE_MAX_W;
+  // a phone turned sideways is still a phone: wide but very short, with a finger rather than a mouse
+  const small = () => window.innerWidth <= PHONE_MAX_W || (window.innerHeight <= 500 && window.innerWidth <= 960 && Math.min(screen.width, screen.height) <= 500 && !!window.matchMedia && matchMedia('(pointer: coarse)').matches);
   const pref = () => { const v = typeof sheetPref === 'function' ? sheetPref('layout') : null; return v === 'phone' ? 'phone' : PHONE_LAYOUT_DEFAULT; };
   const wantPhone = () => small() ? !tempFull : pref() === 'phone';
   const isOn = () => root.classList.contains('m-ui');
+  const nu = () => document.body.classList.contains('ui-new');     // the New look (styles in step 96); the older sheet styles keep the older phone pages
   window.isPhoneLayout = isOn;
   const isIOS = /iP(hone|od|ad)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
   // pages that have a place in the bottom bar; everything else is reached from More
-  const PAGE_TAB = { quickplay: 'play', 'm-spells': 'spells', 'm-bag': 'bag', 'm-char': 'char', 'm-more': 'more', 'm-allies': 'allies' };
+  const PAGE_TAB = { quickplay: 'play', 'm-play': 'play', 'm-spells': 'spells', 'm-bag': 'bag', 'm-char': 'char', 'm-more': 'more', 'm-allies': 'allies' };
   // full pages opened from a tab: which tab they belong to, and what the back bar says
-  const SUB_PARENT = { main: 'm-char', spells: 'm-spells', inventory: 'm-bag', companion: 'm-allies', summon: 'm-allies', horde: 'm-allies', wildshape: 'm-allies', titan: 'm-allies', forms: 'm-allies' };
+  const SUB_PARENT = { features: 'm-char', feats: 'm-char', background: 'm-char', main: 'm-char', spells: 'm-spells', inventory: 'm-bag', companion: 'm-allies', summon: 'm-allies', horde: 'm-allies', wildshape: 'm-allies', titan: 'm-allies', forms: 'm-allies' };
   const PARENT_NAME = { 'm-char': 'Character', 'm-spells': 'Spells', 'm-bag': 'Bag', quickplay: 'Play', 'm-more': 'More', 'm-allies': 'Summons' };
   const SUB_TITLES = { features: 'Features', tables: 'Tables', background: 'Background', feats: 'Feats', companion: 'Companion', summon: 'Summons', horde: 'Horde', ship: 'Ship',
     wildshape: 'Wild Shape', titan: 'Titan Forms', forms: 'Forms', calendar: 'Aelorian Calendar', worldmap: 'World Map', 'party-overview': 'Parties', dm: 'DM panel', spells: 'All spells', inventory: 'Inventory', main: 'Full sheet' };
@@ -79102,7 +79147,7 @@ html.m-ui #m-backdrop.on { display: block; position: fixed; inset: 0; z-index: 1
   function renderTop() {
     const top = $('m-top'); if (!top) return;
     const c = currentChar;
-    if (!c || !hasSheet()) { document.documentElement.classList.toggle('m-dicetop', !window._previewMode); top.innerHTML = `<div class="m-r1"><div class="m-who"><div class="m-name">${esc(document.querySelector('.page.active')?.id === 'page-dm' ? 'DM panel' : 'Parties')}</div></div><span class="m-sync" id="m-sync"></span>${window._previewMode ? '' : DICE_BTN}</div>`; mirrorSync(); return; }
+    if (!c || !hasSheet()) { top._h = ''; document.documentElement.classList.toggle('m-dicetop', !window._previewMode); top.innerHTML = `<div class="m-r1"><div class="m-who"><div class="m-name">${esc(document.querySelector('.page.active')?.id === 'page-dm' ? 'DM panel' : 'Parties')}</div></div><span class="m-sync" id="m-sync"></span>${window._previewMode ? '' : DICE_BTN}</div>`; mirrorSync(); return; }
     const cur = parseInt(c.hp_current, 10) || 0, max = parseInt(c.hp_max, 10) || 0, tmp = parseInt(c.hp_temp, 10) || 0;
     let ac = '';
     try { ac = calcACBreakdown().total; } catch (e) { ac = txt('disp-ac') || c.ac || ''; }
@@ -79117,9 +79162,27 @@ html.m-ui #m-backdrop.on { display: block; position: fixed; inset: 0; z-index: 1
     if (cur <= 0 && max > 0) { const ds = c.death_saves || {}; chips.push(`<button class="m-chip" onclick="mOpenHP()">0 HP · death saves ${ds.successes || 0}/${ds.failures || 0}</button>`); }
     conds.forEach(x => chips.push(`<button class="m-chip" onclick="mOpenCond()">${esc(x)}</button>`));
     if (exh > 0) chips.push(`<button class="m-chip soft" onclick="mOpenCond()">Exhaustion ${exh}</button>`);
+    const conc = txt('conc-spell-name'); if (nu() && conc && conc !== 'Clear' && conc !== '-') chips.unshift(`<button class="m-chip soft" onclick="uiGo('conc-spell-name')">Concentrating: ${esc(conc)}</button>`);
     const n = conds.length + (exh > 0 ? 1 : 0);
     const pct = max ? Math.max(0, Math.min(100, Math.round(cur / max * 100))) : 0;
     document.documentElement.classList.toggle('m-dicetop', !window._previewMode);
+    if (nu()) {
+      let cls = ''; try { const L = getAllClasses().filter(e => e.class); cls = L.map(e => `${PHB_CLASSES[String(e.class).toLowerCase()]?.name || e.class} ${e.levels?.length || 0}`).join(' / '); } catch (e) {}
+      let dc = ''; const sw = $('ms-spellcasting-wrap'); if (sw && sw.style.display !== 'none') dc = txt('ms-sp-dc');
+      const st = (v, l, x = '', sub = '') => `<div class="m-st ${x}"><span class="m-sv">${esc(v)}</span><span class="m-k">${l}${sub ? ' ' + esc(sub) : ''}</span></div>`;
+      const h = `<div class="m-r1"><div class="m-who"><div class="m-name">${esc(typeof stripNameMarkup === 'function' ? stripNameMarkup(c.charName || '-') : (c.charName || '-'))}</div><div class="m-line"><span>${esc(cls)}</span>${typeof calCharDateLine === 'function' ? calCharDateLine(c) : ''}</div></div>
+        <span class="m-sync" id="m-sync" aria-hidden="true"></span>
+        <button class="m-ib" onclick="mOpenCond()" aria-label="Conditions and exhaustion">${svg('alert')}${n ? `<span class="m-badge">${n}</span>` : ''}</button>
+        <button class="m-ib" onclick="mOpenRest()" aria-label="Rest">${svg('moon')}</button>${window._previewMode ? '' : DICE_BTN}</div>
+      <div class="m-r2"><button class="m-hp" onclick="mOpenHP()" aria-label="Hit points ${cur} of ${max}${tmp ? ', ' + tmp + ' temporary' : ''}. Change hit points">
+          <span class="m-hpl"><span class="m-hpv">${cur}</span><span class="m-hpm">/ ${max}<i> HP</i></span>${tmp ? `<span class="m-tmp">+${tmp}</span>` : ''}</span>
+          <span class="m-bar"><span style="width:${pct}%;background:${hpColour(cur, max)}"></span></span></button>
+        ${st(ac, 'AC')}${st(init, 'Init', 'm-init')}${st(speed, speedSub && speedSub.length <= 7 ? speedSub : 'Speed')}${dc && dc !== '-' ? st(dc, 'DC') : ''}</div>
+      ${chips.length ? `<div class="m-chips">${chips.join('')}</div>` : ''}`;
+      if (top._h !== h) { top.innerHTML = top._h = h; }
+      mirrorSync(); return;
+    }
+    top._h = '';
     top.innerHTML = `
       <div class="m-r1">
         <div class="m-who"><div class="m-name">${esc(typeof stripNameMarkup === 'function' ? stripNameMarkup(c.charName || '-') : (c.charName || '-'))}</div><div class="m-cls">${esc(classLine(c))}</div>${typeof calCharDateLine === 'function' ? calCharDateLine(c) : ''}</div>
@@ -79167,7 +79230,7 @@ html.m-ui #m-backdrop.on { display: block; position: fixed; inset: 0; z-index: 1
   function alliesLabel() {
     const sh = id => { const t = $(id); return !!t && t.style.display !== 'none'; };
     if (sh('tab-summon') || sh('tab-companion') || sh('tab-horde')) return 'Summons';
-    if (sh('tab-wildshape') || sh('tab-forms')) return 'Forms';
+    if (sh('tab-wildshape') || sh('tab-titan') || sh('tab-forms')) return 'Forms';
     return '';
   }
   // the Summons / Forms tab: what's out with you, and the full pages
@@ -79179,15 +79242,20 @@ html.m-ui #m-backdrop.on { display: block; position: fixed; inset: 0; z-index: 1
     if (sh('tab-companion')) rows.push(row($('tab-companion').textContent.trim() || 'Companion', 'Statblock, actions and hit points', "switchPage('companion')"));
     if (sh('tab-summon')) rows.push(row('Summons', 'Statblocks and hit points for your summon spells', "switchPage('summon')"));
     if (sh('tab-horde')) rows.push(row('Horde', 'Roll every attack at once; hit points and control timers', "switchPage('horde')"));
-    if (sh('tab-wildshape')) rows.push(row('Wild Shape', 'Beast forms and uses', "switchPage('wildshape')"));
+    if (sh('tab-titan')) rows.push(row('Titan Forms', 'Behemoth, Leviathan and Insectoid', "switchPage('titan')"));
+    if (sh('tab-wildshape') && !nu()) rows.push(row('Wild Shape', 'Beast forms and uses', "switchPage('wildshape')"));
     if (sh('tab-forms')) rows.push(row('Forms', '', "switchPage('forms')"));
     const out = withYou();
     host.innerHTML = (out || `<section class="m-sec2"><div class="m-h2"><h2>With you</h2></div><div class="m-box"><div class="m-empty">Nothing is out with you right now.</div></div></section>`)
-      + (rows.length ? `<section class="m-sec2"><div class="m-h2"><h2>Open</h2></div><div class="m-box">${rows.join('')}</div></section>` : '');
+      + (rows.length ? `<section class="m-sec2"><div class="m-h2"><h2>${nu() ? 'Creatures and forms' : 'Open'}</h2></div><div class="m-box">${rows.join('')}</div></section>` : '');
   }
   function renderSubhead() {
     const sh = $('m-subhead'); if (!sh) return;
     const pg = activePage();
+    // Spells and Bag: the quick list and the full page side by side
+    const SEG = [[['m-spells', 'Cast'], ['spells', 'Prepare and learn']], [['m-bag', 'Carried'], ['inventory', 'Add and edit']]].find(g => g.some(x => x[0] === pg));
+    sh.classList.toggle('seg', !!(SEG && hasSheet()));
+    if (SEG && hasSheet()) { sh.classList.add('on'); sh.innerHTML = `<div class="m-seg" role="group" aria-label="View">${SEG.map(([k, l]) => `<button data-m-view class="${k === pg ? 'on' : ''}" aria-pressed="${k === pg}" onclick="switchPage('${k}')">${l}</button>`).join('')}</div>`; return; }
     const sub = hasSheet() && !PAGE_TAB[pg] && pg;
     sh.classList.toggle('on', !!sub);
     const par = SUB_PARENT[pg] || 'm-more';
@@ -79200,35 +79268,43 @@ html.m-ui #m-backdrop.on { display: block; position: fixed; inset: 0; z-index: 1
     const row = (label, sub, fn, cls = '') => `<button class="m-row ${cls}" onclick="${fn}"><span class="m-t">${esc(label)}${sub ? `<span class="m-s">${esc(sub)}</span>` : ''}</span>${svg('chev', 18, 2)}</button>`;
     const tabShown = id => { const t = $(id); return t && t.style.display !== 'none'; };
     const secs = [];
-    if (hasSheet()) {
+    const tile = (k, label, fn) => `<button class="m-pg" onclick="${fn}">${window.uiIcon ? uiIcon(k, 26) : ''}<span>${esc(label)}</span></button>`;
+    const pg = [];
+    if (nu() && hasSheet()) {
+      const go = k => `switchPage('${k}')`;
+      const T = [['features', 'Features'], ['feats', 'Feats'], ['background', 'Background']];
+      [['tables', 'Tables'], ['companion', 'Companion'], ['summon', 'Summons'], ['horde', 'Horde'], ['titan', 'Titan Forms'], ['wildshape', 'Wild Shape'], ['forms', 'Forms'], ['ship', 'Ship']].forEach(x => { if (tabShown('tab-' + x[0])) T.push(x); });
+      pg.push(['Character', T.map(([k, l]) => tile(k, l, go(k)))], ['World', [tile('horde', 'Parties', 'openPartyOverview()'), tile('calendar', 'Calendar', go('calendar')), tile('worldmap', 'World Map', go('worldmap'))]]);
+    } else if (hasSheet()) {
       const rows = [row('Features', 'Class, subclass and species features', "switchPage('features')"), row('Feats', '', "switchPage('feats')"), row('Background', 'Story, personality, notes', "switchPage('background')")];
       if (tabShown('tab-tables')) rows.push(row('Tables', '', "switchPage('tables')"));
       if (tabShown('tab-companion')) rows.push(row('Companion', $('tab-companion').textContent.trim(), "switchPage('companion')"));
       if (tabShown('tab-summon')) rows.push(row('Summons', '', "switchPage('summon')"));
       if (tabShown('tab-horde')) rows.push(row('Horde', '', "switchPage('horde')"));
+      if (tabShown('tab-titan')) rows.push(row('Titan Forms', '', "switchPage('titan')"));
       if (tabShown('tab-wildshape')) rows.push(row('Wild Shape', '', "switchPage('wildshape')"));
       if (tabShown('tab-forms')) rows.push(row('Forms', '', "switchPage('forms')"));
       if (tabShown('tab-ship')) rows.push(row('Ship', 'Your crew\u2019s ship: posts, hull, weapons, supplies', "switchPage('ship')"));
       secs.push(['Character', rows]);
     }
-    const table = [row('Parties', 'Your party at a glance', 'openPartyOverview()')];
-    if (hasSheet()) table.push(row('Aelorian Calendar', "The world's date and the moon", "switchPage('calendar')"));
-    if (hasSheet()) table.push(row('World Map', 'Dorenia and Aeloria, your party and your pins', "switchPage('worldmap')"));
+    const table = pg.length ? [] : [row('Parties', 'Your party at a glance', 'openPartyOverview()')];
+    if (hasSheet() && !pg.length) table.push(row('Aelorian Calendar', "The world's date and the moon", "switchPage('calendar')"));
+    if (hasSheet() && !pg.length) table.push(row('World Map', 'Dorenia and Aeloria, your party and your pins', "switchPage('worldmap')"));
     if (typeof isDM !== 'undefined' && isDM) table.push(row('DM panel', '', 'openDMPanelDirect()'));
     const vap = $('view-as-player-btn');
     if (vap && vap.style.display !== 'none') table.push(row(vap.textContent.replace(/[^\w\s]/g, '').trim() || 'View as player', 'Hide DM-only controls', 'toggleViewAsPlayer()'));
     if (window._previewMode) table.unshift(row('Back to Parties', 'Leave this read-only preview', 'exitPreviewMode()'));
-    secs.push(['Table', table]);
+    if (table.length) secs.push([pg.length ? 'DM' : 'Table', table]);
     const sheet = [];
     if (hasSheet() && !window._previewMode) sheet.push(row('Save now', '', 'saveChar()'));
-    if (hasSheet()) sheet.push(row('Export PDF', 'Quick Play or the full sheet', 'exportCharacterPdf()'));
+    if (hasSheet()) sheet.push(row('Export PDF', 'A one-page play summary, or the full sheet', 'exportCharacterPdf()'));
     sheet.push(row('Theme and look', 'Colours, sheet style, text size', 'toggleThemePicker()'), row('Light or dark', '', 'toggleTheme()'));
     secs.push(['Sheet', sheet]);
     const acct = [];
     if (hasSheet() && !window._previewMode) acct.push(row('Change PIN', '', 'openPINChange()'));
     acct.push(row('Full sheet layout', 'The desktop layout, until you next open the sheet', "mSetLayout('full')"), row('Log out', '', 'doLogout()', 'danger'));
     secs.push(['Account', acct]);
-    host.innerHTML = secs.map(([t, rows]) => `<section class="m-sec"><h2>${esc(t)}</h2><div class="m-list">${rows.join('')}</div></section>`).join('');
+    host.innerHTML = pg.map(([t, T]) => `<section class="m-sec"><h2>${esc(t)}</h2><div class="m-pgs">${T.join('')}</div></section>`).join('') + secs.map(([t, rows]) => `<section class="m-sec"><h2>${esc(t)}</h2><div class="m-list">${rows.join('')}</div></section>`).join('');
   }
 
   // ── sheets the layout opens itself ──────────────────────────────────
@@ -79365,8 +79441,9 @@ html.m-ui #m-backdrop.on { display: block; position: fixed; inset: 0; z-index: 1
     const list = (typeof CONDITIONS_5E !== 'undefined' ? CONDITIONS_5E : []);
     const exh = parseInt(c.exhaustion, 10) || 0;
     const note = exh > 0 && typeof EXHAUSTION_EFFECTS !== 'undefined' ? EXHAUSTION_EFFECTS[exh] : 'No exhaustion';
-    return head('Status', 'Conditions', 'm-cond-modal') +
-      `<div class="m-grid2">${list.map(x => `<button class="m-tog ${on.includes(x) ? 'on' : ''}" aria-pressed="${on.includes(x)}" onclick="mToggleCond(${esc(JSON.stringify(x))})">${esc(x)}</button>`).join('')}</div>
+    const L = nu() ? list.filter(x => on.includes(x)).concat(list.filter(x => !on.includes(x))) : list;
+    return head(nu() ? '' : 'Status', 'Conditions', 'm-cond-modal') +
+      `<div class="m-grid2">${L.map(x => `<button class="m-tog ${on.includes(x) ? 'on' : ''}" aria-pressed="${on.includes(x)}" onclick="mToggleCond(${esc(JSON.stringify(x))})">${esc(x)}</button>`).join('')}</div>
       <div class="m-step"><div><div style="font-size:15px;color:var(--text-hi);font-weight:500">Exhaustion</div><div style="font-size:13px;color:var(--text2)">Level ${exh} of 6 · ${esc(note)}</div></div>
         <div style="display:flex;align-items:center;gap:6px"><button onclick="mExh(-1)" aria-label="Lower exhaustion">−</button><b style="width:24px;text-align:center;font-size:20px;color:var(--text-hi)">${exh}</b><button onclick="mExh(1)" aria-label="Raise exhaustion">+</button></div></div>
       <p class="m-note">Tap a condition's name on the Character tab to read what it does.</p>`;
@@ -79613,12 +79690,13 @@ html.m-ui #qp-body .qp-table { width: 100%; }
     if (!cards.length) return '';
     return `<section class="m-sec2 m-with-sec"><div class="m-h2"><h2>With you</h2><span>tap to manage</span></div>${cards.join('')}</section>`;
   }
+  window.mWithYou = withYou;
   window.mUseWildShape = function () {
     try { if (typeof useWildShape === 'function') useWildShape(); } catch (e) { console.warn(e); }
     renderAllies();
   };
   function renderPlayHead() {
-    const page = $('page-quickplay'); if (!page || !isOn()) return;
+    const page = $('page-quickplay'); if (!page || !isOn() || $('page-m-play')) return;
     let h = $('m-play-head');
     if (!h) { h = document.createElement('div'); h.id = 'm-play-head'; page.insertBefore(h, page.firstChild); }
     page.dataset.mf = playFilter;
@@ -79669,8 +79747,10 @@ html.m-ui #qp-body .qp-table { width: 100%; }
         const nm = x.cls.charAt(0).toUpperCase() + x.cls.slice(1);
         tiles += `<div class="m-tile"><span class="m-k">${esc(nm)} DC</span><span class="m-v">${8 + Q.prof + m + (getSpellDCBonus() || 0)}</span></div><div class="m-tile"><span class="m-k">${esc(nm)} attack</span><span class="m-v">${_qpSign(Q.prof + m + (getSpellAtkBonus() || 0) - spellAtkPenalty())}</span></div>`;
       });
+      if (nu()) tiles = `<div class="m-caststrip">${tiles}</div>`;
     } catch (e) {}
-    const slotRow = (label, sub, max, left, fn) => `<div class="m-li" style="cursor:default"><span class="m-lt"><span class="m-ln">${label}</span><span class="m-lm">${left} of ${max} left${sub}</span></span>
+    const pips = (label, max, left, fn) => `<span class="m-pips">${[...Array(max)].map((_, i) => `<button class="${i < left ? 'on' : ''}" onclick="${fn(i < left)}" aria-label="${label}: ${i < left ? 'use a slot' : 'get a slot back'}"></button>`).join('')}</span>`;
+    const slotRow = (label, sub, max, left, fn) => nu() ? `<div class="m-slot${sub ? ' w' : ''}${left ? '' : ' out'}"><span>${label}${sub}</span>${pips(label, max, left, fn)}</div>` : `<div class="m-li" style="cursor:default"><span class="m-lt"><span class="m-ln">${label}</span><span class="m-lm">${left} of ${max} left${sub}</span></span>
       <span class="m-pips">${[...Array(max)].map((_, i) => `<button class="${i < left ? 'on' : ''}" onclick="${fn(i < left)}" aria-label="${label}: ${i < left ? 'use a slot' : 'get a slot back'}"></button>`).join('')}</span></div>`;
     const slots = [];
     (Q.slots.levels || []).filter(l => l.max).forEach(l => { const left = l.max - (l.used || 0); slots.push(slotRow(`Level ${l.level}`, '', l.max, left, on => `qpSlot(${l.level}, ${on ? 1 : -1}, false)`)); });
@@ -79693,8 +79773,8 @@ html.m-ui #qp-body .qp-table { width: 100%; }
     const seg = [['all', 'All'], ['cantrip', 'Cantrips'], ['levelled', 'Levelled'], ['ritual', 'Ritual'], ['conc', 'Conc.']]
       .map(([k, l]) => `<button data-m-view class="${k === spFilter ? 'on' : ''}" aria-pressed="${k === spFilter}" onclick="mSpellFilter('${k}')">${l}</button>`).join('');
     host.innerHTML = `
-      ${tiles ? `<div class="m-tiles">${tiles}</div>` : ''}
-      ${slots.length ? `<section class="m-sec2"><div class="m-h2"><h2>Spell slots</h2><span>tap a dot to use one</span></div><div class="m-box">${slots.join('')}</div></section>` : ''}
+      ${tiles ? (nu() ? tiles : `<div class="m-tiles">${tiles}</div>`) : ''}
+      ${slots.length ? `<section class="m-sec2"><div class="m-h2"><h2>Spell slots</h2><span>tap a dot to use one</span></div><div class="${nu() ? 'm-slots' : 'm-box'}">${slots.join('')}</div></section>` : ''}
       <div class="m-sticky"><div class="m-seg" role="group" aria-label="Show">${seg}</div>
         <div class="m-search">${svg('search', 18, 2)}<label for="m-spell-q" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Search spells</label><input id="m-spell-q" data-m-view-input type="search" placeholder="Search ${all.length} spells" value="${esc(spQuery)}" oninput="mSpellSearch(this.value)" autocomplete="off"></div></div>
       <section class="m-sec2"><div class="m-box" id="m-spell-list">${rows || `<div class="m-empty">${all.length ? 'No spells match.' : 'No spells to cast.'}</div>`}</div></section>
@@ -79755,7 +79835,7 @@ html.m-ui #qp-body .qp-table { width: 100%; }
   const css3 = document.createElement('style');
   css3.id = 'phone-layout-css-3';
   css3.textContent = `
-#page-m-char button, #m-party button, #m-dm button { font: inherit; color: inherit; background: none; border: 0; margin: 0; padding: 0; cursor: pointer; text-align: left; -webkit-tap-highlight-color: transparent; }
+#m-char-in button, #m-party button, #m-dm button { font: inherit; color: inherit; background: none; border: 0; margin: 0; padding: 0; cursor: pointer; text-align: left; -webkit-tap-highlight-color: transparent; }
 .m-abil { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
 .m-ab { border-radius: 14px; background: var(--bg2); border: 1px solid var(--border); padding: 10px 4px 8px; display: flex; flex-direction: column; align-items: center; gap: 1px; }
 .m-ab .m-k { font-size: 12px; letter-spacing: .1em; color: var(--text2); font-weight: 600; }
@@ -79816,7 +79896,7 @@ html.m-ui #page-dm > div { padding: 0 !important; }
 
   // ── Character ───────────────────────────────────────────────────────
   function renderChar() {
-    const host = $('page-m-char'); if (!host || !currentChar) return;
+    const host = $('m-char-in') || $('page-m-char'); if (!host || !currentChar) return;
     const c = currentChar;
     try { ['renderSavesBlock', 'renderSkillsBlock'].forEach(fn => { if (typeof window[fn] === 'function') window[fn](); }); } catch (e) {}
     const abs = (typeof getAbilities === 'function') ? getAbilities() : (c.abilities || {});
@@ -79830,7 +79910,7 @@ html.m-ui #page-dm > div { padding: 0 !important; }
     const skills = (typeof SKILLS !== 'undefined' ? SKILLS : []).slice().sort((a, b) => a.name.localeCompare(b.name)).map(sk => {
       const v = txt('skill-val-' + sk.key);
       const x = $('skill-exp-dot-' + sk.key)?.classList.contains('expert'), p = $('skill-prof-dot-' + sk.key)?.classList.contains('prof');
-      return `<div class="m-sk"><span class="m-dot ${x ? 'x' : p ? 'p' : ''}" aria-hidden="true"></span><span class="m-skn">${esc(sk.name)} <small>${esc(String(sk.ability || '').toUpperCase())}</small></span><span class="m-skv">${esc(v)}</span>${x || p ? `<span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">${x ? 'expertise' : 'proficient'}</span>` : ''}</div>`;
+      return `<div class="m-sk${x || p ? ' pr' : ''}"><span class="m-dot ${x ? 'x' : p ? 'p' : ''}" aria-hidden="true"></span><span class="m-skn">${esc(sk.name)} <small>${esc(String(sk.ability || '').toUpperCase())}</small></span><span class="m-skv">${esc(v)}</span>${x || p ? `<span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">${x ? 'expertise' : 'proficient'}</span>` : ''}</div>`;
     }).join('');
     let prof = ''; try { prof = sign(getProf()); } catch (e) {}
     const pp = txt('qs-pp');
@@ -79847,14 +79927,14 @@ html.m-ui #page-dm > div { padding: 0 !important; }
     host.innerHTML = `
       <div class="m-abil">${abil}</div>
       <div class="m-tiles">${prof ? `<div class="m-tile"><span class="m-k">Proficiency</span><span class="m-v">${esc(prof)}</span></div>` : ''}${pp ? `<div class="m-tile"><span class="m-k">Passive Perception</span><span class="m-v">${esc(pp)}</span></div>` : ''}<div class="m-tile"><span class="m-k">Level</span><span class="m-v">${esc(typeof getLevel === 'function' ? getLevel() : '')}</span></div></div>
-      <section class="m-sec2"><div class="m-h2"><h2>Skills</h2><span>filled = proficient, ringed = expertise</span></div><div class="m-box m-skills">${skills}</div></section>
+      <section class="m-sec2"><div class="m-h2"><h2>Skills</h2><span>${nu() ? 'ringed = expertise' : 'filled = proficient, ringed = expertise'}</span></div><div class="m-box m-skills">${skills}</div></section>
       ${featRows ? `<section class="m-sec2"><div class="m-h2"><h2>Feats</h2><span>tap for the full text</span></div><div class="m-box">${featRows}</div></section>` : ''}
       ${about.length ? `<section class="m-sec2"><div class="m-h2"><h2>About</h2><span></span></div><dl class="m-box" style="margin:0">${about.map(([k, v]) => `<div class="m-dl"><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl></section>` : ''}
       <section class="m-sec2"><div class="m-box">
         <button class="m-li" onclick="switchPage('features')"><span class="m-lt"><span class="m-ln">Features &amp; traits</span><span class="m-lm">Class, subclass and species</span></span>${svg('chev', 18, 2)}</button>
         <button class="m-li" onclick="switchPage('background')"><span class="m-lt"><span class="m-ln">Background &amp; story</span><span class="m-lm">Personality, backstory, notes</span></span>${svg('chev', 18, 2)}</button>
       </div></section>
-      <button class="m-wide" onclick="switchPage('main')"><span>Full sheet: edit scores, HP, AC, proficiencies</span>${svg('chev', 18, 2)}</button>`;
+      ${$('m-char-in') ? '' : `<button class="m-wide" onclick="switchPage('main')"><span>Full sheet: edit scores, HP, AC, proficiencies</span>${svg('chev', 18, 2)}</button>`}`;
   }
   window.mRenderChar = renderChar;
 
@@ -80127,7 +80207,7 @@ html.m-ui body.preview-readonly [data-m-view-input] { cursor: text !important; }
     app.appendChild(nav);
     const sub = document.createElement('div'); sub.id = 'm-subhead';
     content.insertBefore(sub, content.firstChild);
-    ['m-more', 'm-spells', 'm-bag', 'm-char', 'm-allies'].forEach(id => { const pg = document.createElement('div'); pg.className = 'page'; pg.id = 'page-' + id; content.appendChild(pg); });
+    ['m-play', 'm-more', 'm-spells', 'm-bag', 'm-char', 'm-allies'].forEach(id => { const pg = document.createElement('div'); pg.className = 'page'; pg.id = 'page-' + id; content.appendChild(pg); });
     const bd = document.createElement('div'); bd.id = 'm-backdrop';
     bd.addEventListener('click', () => { const p = $('pdf-choice'); if (p) p.remove(); const t = $('theme-picker-panel'); if (t && !t.classList.contains('hidden')) t.classList.add('hidden'); syncLock(); });
     document.body.appendChild(bd);
@@ -80155,7 +80235,7 @@ html.m-ui body.preview-readonly [data-m-view-input] { cursor: text !important; }
       if (!was && hasSheet() && (pg === 'main' || pg === 'quickplay' || !pg)) switchPage('quickplay');
     } else if (was) {
       const tp = $('theme-picker-panel'); if (tp && tp._home) tp._home.appendChild(tp);
-      const back = { 'm-more': 'main', 'm-spells': 'spells', 'm-bag': 'inventory', 'm-char': 'main', 'm-allies': 'main' }[activePage()]; if (back) switchPage(back);
+      const back = { 'm-play': 'main', 'm-more': 'main', 'm-spells': 'spells', 'm-bag': 'inventory', 'm-char': 'main', 'm-allies': 'main' }[activePage()]; if (back) switchPage(back);
       const mf = $('page-quickplay'); if (mf) delete mf.dataset.mf;
       const ph = $('m-play-head'); if (ph) ph.remove();   // the phone Play bar has no use in the full layout
       try { if (typeof applyQuickPlayTab === 'function') applyQuickPlayTab(false); } catch (e) {}
@@ -80187,7 +80267,7 @@ html.m-ui body.preview-readonly [data-m-view-input] { cursor: text !important; }
   // leaving a read-only preview goes back to Parties, where it was opened from
   wrap('exitPreviewMode', () => { if (isOn() && typeof openPartyOverview === 'function') setTimeout(() => openPartyOverview(), 60); });
   // a character opens on Play, unless the sheet has already gone somewhere on purpose (back to Parties after a preview)
-  wrap('enterApp', () => setTimeout(() => { apply(); if (isOn() && hasSheet() && ['main', 'quickplay', ''].includes(activePage())) switchPage('quickplay'); refresh(); }, 30));
+  wrap('enterApp', () => setTimeout(() => { apply(); if (isOn() && hasSheet() && ['main', 'quickplay', 'm-play', ''].includes(activePage())) switchPage('m-play'); refresh(); }, 30));
   wrap('renderQuickPlay', () => { if (!isOn()) return; renderPlayHead(); if (detailAt && !$('m-detail-modal')?.classList.contains('hidden')) paintDetail(); });
   wrap('qpSlot', () => { if (isOn() && activePage() === 'm-spells') renderSpells(); });
   ['renderMagicItemsPanel', 'renderUnifiedInventory', 'updateCurrencyTotal'].forEach(fn => wrap(fn, () => { if (isOn() && activePage() === 'm-bag') setTimeout(renderBag, 0); }));
@@ -81064,7 +81144,7 @@ html.m-ui body.preview-readonly [data-m-view-input] { cursor: text !important; }
   window.addEventListener('click', onSheetClick, true);
 
   // ── dice in text: wrap NdM (+K) so it can be clicked ─────────────────
-  const SCAN_ROOTS = '#page-main.active, #page-quickplay.active, #page-spells.active, #page-features.active, #page-feats.active, #page-inventory.active, #page-companion.active, #page-summon.active, #page-wildshape.active, #page-titan.active, #page-forms.active, #spell-detail-body, #qp-body .qp-text, #qp-body .qp-sm, #qp-body .qp-upbox, #qp-body .qp-full, #qp-body .qp-itemtext, #m-detail-modal, .modal-overlay:not(.hidden) .modal-box, .item-detail-overlay:not(.hidden)';
+  const SCAN_ROOTS = '#page-main.active, #page-m-play.active, #page-m-char.active, #page-quickplay.active, #page-spells.active, #page-features.active, #page-feats.active, #page-inventory.active, #page-companion.active, #page-summon.active, #page-wildshape.active, #page-titan.active, #page-forms.active, #spell-detail-body, #qp-body .qp-text, #qp-body .qp-sm, #qp-body .qp-upbox, #qp-body .qp-full, #qp-body .qp-itemtext, #m-detail-modal, .modal-overlay:not(.hidden) .modal-box, .item-detail-overlay:not(.hidden)';
   const SKIP = 'script, style, textarea, input, select, option, button, .dr-dice, .dr-satk, [contenteditable]:not([contenteditable="false"]), svg, .modal-title, h1, h2, h3, .attack-stat, #qp-body td[data-label], label, .qp-chip, .qp-stat, .skill-row, .save-row, .ability-row, .dr-cell, .dr-abcell, .dr-tag, .sp-browser-name, .sp-name, .feat-card-name, .inv-row-name';
   function labelFor(node) {
     const el = node.parentElement;
@@ -87201,6 +87281,7 @@ function applySpeciesProfGrants() {
   ['languageProfs', 'toolProfs', '_manualLanguageProfs', '_manualToolProfs'].forEach(f => { if (!currentChar[f]) currentChar[f] = {}; });
   const prevL = currentChar._raceLanguageProfs || [], prevT = currentChar._raceToolProfs || [];
   const rd = currentChar.race ? getRaceData(currentChar.race) : null;
+  if (currentChar.race && !rd) return;      // species not loaded yet (or its book is off): keep what it already gave
   const allLang = (typeof PHB_LANGUAGE_CATEGORIES !== 'undefined' ? Object.values(PHB_LANGUAGE_CATEGORIES).flat() : []).concat((typeof _dmCustomLanguages !== 'undefined' ? _dmCustomLanguages : []).map(l => l.name));
   const allTools = typeof getToolProfCategories === 'function' ? Object.values(getToolProfCategories()).flat() : [];
   const wantL = (rd?.langFixed || []).map(n => toolProfKey(allLang.find(x => lc_(x) === lc_(n)) || n));
@@ -91389,7 +91470,7 @@ function _bgFeatChoiceButtons(slot) {
 function _bgFeatSanitise() {
   if (!currentChar?.background) return;
   const bg = PHB_BACKGROUNDS[currentChar.background] || PHB_BACKGROUNDS[String(currentChar.background).toLowerCase()]
-    || Object.values(PHB_BACKGROUNDS).find(b => b.name?.toLowerCase() === String(currentChar.background).toLowerCase());
+    || _bgByName(String(currentChar.background));
   const o = _bgFeatOpts(bg?.originFeat || bg?.feat);
   const d = currentChar.featSlots?.origin_bg;
   if (o && d?.feat && !o.includes(d.feat)) { delete d.feat; delete d.featDetail; delete d.choice; }
@@ -91421,7 +91502,8 @@ function _bgCurKey() {
   const k = currentChar?.background; if (!k) return null;
   if (PHB_BACKGROUNDS[k]) return k;
   if (PHB_BACKGROUNDS[String(k).toLowerCase()]) return String(k).toLowerCase();
-  return Object.keys(PHB_BACKGROUNDS).find(x => PHB_BACKGROUNDS[x].name?.toLowerCase() === String(k).toLowerCase()) || k;
+  const hit = _bgByName(k);      // never the leftover custom background of the same name while the book's is loading
+  return Object.keys(PHB_BACKGROUNDS).find(x => PHB_BACKGROUNDS[x] === hit) || k;
 }
 function _bgToolPicks() {
   const p = currentChar._bgToolPick;
@@ -94465,12 +94547,13 @@ function _gearSameText(a, b) {
 }
 function gearLinkRows(char) {
   let n = 0;
+  const uid = row => _stableUid('g_', char, row, char.equipment);
   (char?.equipment || []).forEach(row => {
     if (!row || row.custom) return;
     if (row.key) {
       const g = gearDef(row.key);
       if (g) { if (row.name !== g.name) { row.name = g.name; n++; } if ((row.weight || '') !== (g.weight || '')) { row.weight = g.weight || ''; n++; } }
-      if (!row._uid) { row._uid = 'g_' + Math.random().toString(36).slice(2, 10); n++; }
+      if (!row._uid) { row._uid = uid(row); n++; }
       return;
     }
     const hit = gearMatchName(row.name);
@@ -94481,7 +94564,7 @@ function gearLinkRows(char) {
     const notes = [hit.note, old && !_gearSameText(old, g.desc) ? old : ''].filter(Boolean);
     if (notes.length) row.note = notes.join('\n');
     delete row.desc;
-    row._uid = 'g_' + Math.random().toString(36).slice(2, 10);
+    row._uid = uid(row);
     n++;
   });
   return n;
@@ -101234,7 +101317,7 @@ libPrepare5e();
 
 // ── 2. Backgrounds in Skill Setup ──────────────────────────────────────
 const _bgEsc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-function _bgCurrent() { const k = currentChar && currentChar.background; try { bgAliasRefresh(); } catch (e) {} return k ? (PHB_BACKGROUNDS[k] || PHB_BACKGROUNDS[String(k).toLowerCase()] || Object.values(PHB_BACKGROUNDS).find(b => String(b.name).toLowerCase() === String(k).toLowerCase()) || null) : null; }
+function _bgCurrent() { const k = currentChar && currentChar.background; try { bgAliasRefresh(); } catch (e) {} return k ? (PHB_BACKGROUNDS[k] || PHB_BACKGROUNDS[String(k).toLowerCase()] || _bgByName(k) || null) : null; }
 function _bgToolCats(name) {
   const n = String(name || '').toLowerCase();
   if (/instrument/.test(n)) return ['Musical Instruments'];
@@ -101570,13 +101653,16 @@ function bgAliasRefresh() {
     const c = typeof currentChar !== 'undefined' ? currentChar : null; if (!c || !c.background) return;
     const raw = String(c.background).trim(), cb = c.customBackground;
     let bg = null;
-    if (cb && (raw.toLowerCase() === 'custom' || raw.toLowerCase() === String(cb.name || '').trim().toLowerCase())) bg = cb;
+    // a custom background that shares a book background's name only counts when this character's skills came from it
+    const cbName = String(cb?.name || '').trim().toLowerCase(), book = cbName && Object.entries(PHB_BACKGROUNDS).find(([k, b]) => k !== 'custom' && b !== cb && String(b?.name || '').trim().toLowerCase() === cbName);
+    const cbOwn = cb && (!book || raw.toLowerCase() === 'custom' || ((c._bgSkills || []).length && _customBgFor(cbName) === cb));
+    if (cbOwn && (raw.toLowerCase() === 'custom' || raw.toLowerCase() === cbName)) bg = cb;
     if (!bg) bg = PHB_BACKGROUNDS[raw] || PHB_BACKGROUNDS[raw.toLowerCase()];
     // a background the sheet no longer has: rebuilt from what it granted, so its skills still show (and stay locked)
     if (!bg && (c._bgSkills || []).length) bg = { name: raw.replace(/\b\w/g, ch => ch.toUpperCase()), source: 'Saved on the character', skills: c._bgSkills.map(k => (SKILLS.find(s => s.key === k) || {}).name).filter(Boolean), skillKeys: c._bgSkills.slice(),
       tools: (c._bgToolProfs || []).map(k => { const all = typeof getToolProfCategories === 'function' ? Object.values(getToolProfCategories()).flat() : []; return all.find(n => toolProfKey(n) === k) || k; }), languages: [], langExtra: 0, originFeat: c._bgOriginFeat || '', equipmentA: [], _saved: true };
     if (bg) _bgAlias(raw, bg, _BGA.char);
-    if (cb && cb.name) _bgAlias(cb.name, cb, _BGA.char);
+    if (cb && cb.name && cbOwn) _bgAlias(cb.name, cb, _BGA.char); else if (book) _bgAlias(cb.name, book[1], _BGA.char);
   } catch (e) { console.warn('[background aliases]', e); }
 }
 { const _e = enterApp; enterApp = function () { try { bgAliasRefresh(); } catch (e) {} const r = _e.apply(this, arguments); try { bgAliasRefresh(); } catch (e) {} return r; }; window.enterApp = enterApp; }
@@ -104391,9 +104477,9 @@ try { if (typeof FEAT_RESISTANCE_TABLE !== 'undefined') FEAT_RESISTANCE_TABLE['u
       if (kind === 'feat' && e.key === 'upper planes pact') mv(/^Damage resistance/, 'Radiant resistance');
       if (kind === 'feat' && e.key === 'elysium diplomat') mv(/^Languages/, 'Two languages of your choice (feat window)');
       if (kind === 'subclass') {
-        if (e.key === BREW_SUB) mv(/^Feature effects/, 'Mystic Brew beverages (make, drink, Heavenly Spirit resistances, Refreshing Dip pool, Cinnamon Dragon), Drunken Technique, Tipsy Sway, Intoxicated Frenzy in Quick Play; Performance / Brewer\'s Supplies');
+        if (e.key === BREW_SUB) mv(/^Feature effects/, 'Mystic Brew beverages (make, drink, Heavenly Spirit resistances, Refreshing Dip pool, Cinnamon Dragon), Drunken Technique, Tipsy Sway, Intoxicated Frenzy under On your turn; Performance / Brewer\'s Supplies');
         if (e.key === VERMIN_SUB) { mv(/^Choices in its features/, 'Swarm familiar forms on the Companion tab'); mv(/^Feature effects/, 'Swarm familiars (Biting Menace, Underfoot, Greater Vigor, Vile Bites, Biting Assault), Vermin Protectors with Infectious Bites and Swarm Defense, Scamper'); }
-        if (/world tree/.test(e.key)) mv(/^Feature effects/, 'Vitality Surge temporary HP on Rage; Life-Giving Force, Branches of the Tree, Battering Roots, Travel Along the Tree in Quick Play');
+        if (/world tree/.test(e.key)) mv(/^Feature effects/, 'Vitality Surge temporary HP on Rage; Life-Giving Force, Branches of the Tree, Battering Roots, Travel Along the Tree under On your turn');
       }
     } catch (x) { console.warn('[wiring 86]', kind, e && e.name, x); }
     return ok; };
@@ -104716,13 +104802,13 @@ function _w7Defenses() {
       if (kind === 'subclass' && e) {
         const mv = (re, label) => _w5Move(e, t => re.test(t), label);
         const L = {
-          'demon_hunter/demon hunter': 'Soul Fragments pool and its uses (Soul Cleave, Double Jump, Disrupt, Warglaive Mastery, Soul Shatter), Spectral Sight blindsight, Torment in Quick Play',
+          'demon_hunter/demon hunter': 'Soul Fragments pool and its uses (Soul Cleave, Double Jump, Disrupt, Warglaive Mastery, Soul Shatter), Spectral Sight blindsight, Torment under On your turn',
           'death_knight/oath of the ebon blade': 'Runeforging choice (sets the spell column), Runic Power, Runic Mastery and Aspect of the Horsemen trackers, Aura of Deathly Endurance resistances',
-          'paladin/oath of the holy': 'Beacon of Light, Lightbringer\'s Aura, Infusion of Light, Holy Deliverance tracker in Quick Play',
+          'paladin/oath of the holy': 'Beacon of Light, Lightbringer\'s Aura, Infusion of Light, Holy Deliverance tracker under On your turn',
           'barbarian/path of the elements': 'Raging Elements with rolls and DC, Echo of the Elements spells, Primordial Bond resistances while raging',
           'shaman/path of the elements': 'Raging Elements with rolls and DC, Echo of the Elements spells, Primordial Bond resistances while raging',
           'shaman/path of the spiritual guardian': 'Spiritual Protectors, Spirit Shield, Consult the Spirits (spells and tracker), Spirits\' Fury',
-          'cleric/discipline domain': 'Holy Bolt, Atonement, Luminous Barrier, Ultimate Penitence in Quick Play', 'priest/discipline domain': 'Holy Bolt, Atonement, Luminous Barrier, Ultimate Penitence in Quick Play',
+          'cleric/discipline domain': 'Holy Bolt, Atonement, Luminous Barrier, Ultimate Penitence under On your turn', 'priest/discipline domain': 'Holy Bolt, Atonement, Luminous Barrier, Ultimate Penitence under On your turn',
           'cleric/shadow domain': 'Shadowform, Devouring Plague and Dispersion trackers, Vampiric Embrace', 'priest/shadow domain': 'Shadowform, Devouring Plague and Dispersion trackers, Vampiric Embrace',
           'evoker/draconic sorcery': 'Draconic Resilience HP and AC, Elemental Affinity resistance, Dragon Wings tracker, Dragon Companion free Summon Dragon'
         };
@@ -108930,7 +109016,7 @@ function shipSimplify(root) {
     const t = tEl.textContent.trim(), key = ['Ship Combat', 'Mettle', 'Boarding & Positions', 'Crew & Stations', 'Crew Roster'].find(k => t.startsWith(k)) || t.replace(/\s+\d.*$/, '').trim() || t;
     if (/^Crew Roster/.test(key)) p.classList.add('shx-roster');
     const folded = _shFolded(key, s), sum = _shSummary(key, s);
-    tEl.classList.add('shx-ft'); tEl.setAttribute('onclick', `shFold(${JSON.stringify(key).replace(/"/g, '&quot;')}, ${!folded})`);
+    tEl.classList.add('shx-ft'); tEl.setAttribute('onclick', `shFold(${JSON.stringify(key)}, ${!folded})`);
     tEl.insertAdjacentHTML('afterbegin', `<span class="shx-car">${folded ? '\u25B8' : '\u25BE'}</span>`);
     if (sum && folded) tEl.insertAdjacentHTML('beforeend', `<span class="shx-sum">${_shE(sum)}</span>`);
     p.classList.toggle('shx-folded', folded);
@@ -109053,7 +109139,7 @@ window.hzSwitchHorde = hzSwitchHorde;
   const on = () => document.body.classList.contains('ui-new') && !phone();
 
   // ── side menu ───────────────────────────────────────────
-  const GROUPS = [['Play', ['main', 'quickplay', 'spells', 'inventory']], ['Character', ['features', 'feats', 'background', 'tables']],
+  const GROUPS = [['Play', ['main', 'spells', 'inventory']], ['Character', ['features', 'feats', 'background', 'tables']],
     ['Creatures', ['companion', 'summon', 'horde', 'wildshape', 'titan', 'forms']], ['World', ['ship', 'calendar', 'worldmap']]];
   const ICON = {
     main: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>', quickplay: '<path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z"/>',
@@ -109068,6 +109154,7 @@ window.hzSwitchHorde = hzSwitchHorde;
     ship: '<path d="M3 16h18l-3 5H6zM12 3v13M12 4l7 9h-7M12 7l-5 6h5"/>', calendar: '<path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4"/>',
     worldmap: '<path d="m3 6 6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14"/>' };
   const mask = p => `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`)}")`;
+  window.uiIcon = (k, size = 24) => ICON[k] ? `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${ICON[k]}</svg>` : '';
   let order = '';
   GROUPS.forEach(([g, pages], i) => { order += `body.ui-new #page-tabs .ui-ng[data-g="${i}"]{order:${i * 20}}`; pages.forEach((p, j) => { order += `body.ui-new #page-tabs .page-tab[data-page="${p}"]{order:${i * 20 + j + 1}}body.ui-new .page-tab[data-page="${p}"]{--ic:${mask(ICON[p])}}`; }); });
 
@@ -109299,7 +109386,7 @@ html.m-ui ${N} #page-features .panel table{display:block;max-width:100%;overflow
     let two = C.querySelector('.ui-two'); if (!two) { two = document.createElement('div'); two.className = 'ui-two'; }
     park(panelOf('ci-name'), $('ui-setup-in'));
     ['ability-block', 'saves-block', 'skills-block'].forEach(i => park(panelOf(i), L));
-    ['active-effects-strip', 'attacks-panel-body'].forEach(i => park(panelOf(i), M)); park($('ms-spellcasting-wrap'), M);
+    ['active-effects-strip', 'attacks-panel-body'].forEach(i => park(panelOf(i), M)); park($('ui-turn'), M); park($('ms-spellcasting-wrap'), M);
     park(panelOf('conditions-grid'), M); M.appendChild(two); park(panelOf('hp-max'), two); park(panelOf('disp-ac'), two);
     ['class-choices-body', 'ci-features'].forEach(i => park(panelOf(i), M));
     ['resource-tracker-body', 'stored-rolls-body', 'exh-pips', 'boons-curses-list', 'tool-profs-block', 'lang-profs-block', 'qs-prof', 'dc-calc-result', 'cont-pips', 'drunk-pips'].forEach(i => park(panelOf(i), R));
@@ -109309,6 +109396,7 @@ html.m-ui ${N} #page-features .panel table{display:block;max-width:100%;overflow
     $('ui-setup').ontoggle = () => setupLine();
   }
   function restore() { const page = $('page-main'); if (!page || !page.classList.contains('ui-on')) return; while (parked.length) { const [el, m] = parked.pop(); m.replaceWith(el); } page.classList.remove('ui-on'); }
+  window.uiRestorePanels = restore;
   let setupFor = null;
   function setupLine() {
     const d = $('ui-setup'), c = currentChar; if (!d || !c) return;
@@ -109327,7 +109415,9 @@ html.m-ui ${N} #page-features .panel table{display:block;max-width:100%;overflow
       const b = document.createElement('button'); b.type = 'button'; b.className = 'ui-legb'; b.setAttribute('aria-expanded', 'false'); b.textContent = 'What the symbols mean \u25B8';
       b.onclick = () => { const o = lg.classList.toggle('open'); b.setAttribute('aria-expanded', o); b.textContent = 'What the symbols mean ' + (o ? '\u25BE' : '\u25B8'); }; lg.firstElementChild.prepend(b); }
     tabs.querySelectorAll('.page-tab').forEach(t => { t.title = t.dataset.full || t.textContent.trim(); });
-    if (on()) { arrange(); sig = ''; refresh(); } else { restore(); document.body.classList.remove('ui-noband'); }
+    const ph = phone(), pages = v => { if (window.uiPhonePages) uiPhonePages(v); };
+    if (!ph) pages(false);                       // the phone pages give the panels back first
+    if (on()) { arrange(); sig = ''; refresh(); } else { restore(); document.body.classList.remove('ui-noband'); if (ph) pages(true); }
   };
   // keep the bar in step with the sheet
   ['debouncedSave', 'autoSave', 'renderConditions', 'renderExhaustion', 'recalcAll', 'updateCharSummary', 'switchPage', 'enterApp', 'handleRemoteCharUpdate', 'applyAtlasChange', 'renderDeathSaves', 'updateWildShapeTabVisibility'].forEach(fn => {
@@ -109335,7 +109425,225 @@ html.m-ui ${N} #page-features .panel table{display:block;max-width:100%;overflow
   });
   document.addEventListener('change', refresh, true); document.addEventListener('click', () => setTimeout(refresh, 0), true);
   if (window.ResizeObserver && $('content')) new ResizeObserver(measure).observe($('content'));
-  new MutationObserver(() => uiApply()).observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });     // phone layout switched on or off
+  new MutationObserver(() => applySheetLook()).observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });     // phone layout switched on or off
+  applySheetLook();
+})();
+</script>
+<script>// ═══════════════════════════════════════════════════════════════════════
+// NEW LOOK ON PHONES (step 96, 26 Dec 2026)
+// Styles for the phone layout (step 22) under the "New" sheet style. The markup is step 22's, in its nu() branches:
+//   - a shorter top bar: name and date on one line, then HP, AC, Initiative, Speed and spell DC in one strip
+//   - Play and Character are made of the main sheet's own panels, in short views, so nothing is missing on a phone
+//   - spell slots two to a row; More's pages as tiles; quieter headings
+// Phones use this whatever the sheet style; Square, Rounded and Classic are for bigger screens. Quick Play is retired.
+// ═══════════════════════════════════════════════════════════════════════
+(function () {
+  const N = 'html.m-ui body.ui-new';
+  const css = `
+/* top bar */
+${N} #m-top{gap:6px;padding:calc(6px + env(safe-area-inset-top)) 12px 8px;background:var(--bg);border-bottom:1px solid var(--border)}
+${N} #m-top .m-r1{min-height:40px;gap:2px}
+${N} #m-top .m-name{font:600 17px/1.2 var(--font-ui)}
+${N} #m-top .m-line{display:flex;gap:8px;font-size:12px;line-height:1.3;color:var(--text2);white-space:nowrap;overflow:hidden}
+${N} #m-top .m-line > span{overflow:hidden;text-overflow:ellipsis}
+${N} #m-top .m-line .m-cls{flex:none}
+${N} #m-top .m-ib{width:44px;height:40px;border:none!important}
+${N} #m-top .m-badge{top:0;right:2px;min-width:18px;height:18px}
+${N} #m-top .m-r2{gap:2px;align-items:stretch}
+${N} #m-top .m-hp{height:44px;padding:5px 12px 7px!important;margin-right:6px;border:none!important;border-radius:10px!important;background:var(--bg3)!important}
+${N} #m-top .m-hpv{font-size:21px}${N} #m-top .m-hpm{font-size:13px;white-space:nowrap}${N} #m-top .m-bar{height:5px}${N} #m-top .m-hpm i{font-style:normal}
+${N} #m-top .m-st{width:auto;min-width:42px;flex:0 1 auto;height:44px;padding:0 3px;border:none;gap:3px}
+${N} #m-top .m-st .m-sv{font-size:18px;max-width:none}
+${N} #m-top .m-st .m-k{font-size:11px;letter-spacing:0;text-transform:none;font-weight:500;white-space:nowrap}
+${N} #m-top .m-chips{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0 -12px;padding:0 12px}${N} #m-top .m-chips::-webkit-scrollbar{display:none}
+${N} #m-top .m-chip{flex:none;min-height:30px;padding:2px 12px!important;white-space:nowrap}
+@media (max-width:359px){${N} #m-top .m-ib{width:38px}${N} #m-top .m-st{min-width:34px;padding:0 1px}${N} #m-top .m-hp{padding:5px 8px 7px!important;margin-right:2px}${N} #m-top .m-hpv{font-size:18px}${N} #m-top .m-hpm i{display:none}${N} #m-nav button{font-size:11px;letter-spacing:-.2px}${N} #page-m-char .m-tiles{grid-template-columns:repeat(3,minmax(0,1fr))}${N} #page-m-char .m-tile{padding:6px 4px}}
+/* bottom bar */
+${N} #m-nav{background:var(--bg);padding:2px 4px calc(4px + env(safe-area-inset-bottom))}
+${N} #m-nav button{height:52px;gap:1px}
+${N} #m-nav button.on{color:var(--text-hi)!important}
+${N} #m-nav button.on .m-pill{color:var(--accent)}
+${N} #m-subhead.on{min-height:44px;padding:0 12px 0 4px}
+/* headings and boxes */
+${N} :is(.m-sec2 > .m-h2 h2,#page-m-more .m-sec h2,.m-gh h2){font:600 16px/1.3 var(--font-ui);letter-spacing:0;text-transform:none;color:var(--text-hi)}
+${N} #qp-body .qp-ht{font:600 16px/1.3 var(--font-ui)!important;letter-spacing:0;text-transform:none;color:var(--text-hi)!important}
+${N} #qp-body .qp-hs{letter-spacing:0;text-transform:none;text-align:right;min-width:0}
+${N} :is(.m-tile,.m-with-row,.m-with-ac,.m-ab) .m-k,${N} :is(.m-pc-ac span,.m-camp .m-ct span,.m-sheet-ui .m-kick){letter-spacing:0;text-transform:none;font-weight:500;font-size:12px}
+${N} .m-lvl{letter-spacing:0;text-transform:none;font-size:13px;color:var(--text)}
+${N} .m-sec2,${N} #page-m-more .m-sec{margin-bottom:22px}
+${N} :is(.m-box,.m-with,.m-tile,.m-ab,.m-pc){border-radius:12px}
+${N} .m-sheet-ui h3{font-size:19px}
+/* views inside Play and Character */
+.m-fil{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none}.m-fil::-webkit-scrollbar{display:none}
+.m-vh{position:sticky;top:-12px;z-index:15;margin:-12px -12px 12px;padding:8px 12px;background:var(--bg);border-bottom:1px solid var(--border)}
+.m-vh .m-fil button{flex:1 0 auto;height:40px;padding:0 12px;border-radius:10px;border:1px solid var(--border);background:none;color:var(--text2);font:500 14px var(--font-ui);cursor:pointer}
+.m-vh .m-fil button.on{background:var(--accent);border-color:var(--accent);color:var(--on-accent,#000);font-weight:600}
+.m-view{display:none;flex-direction:column;gap:12px}.m-view.on{display:flex}.m-view > *{min-width:0;max-width:100%;box-sizing:border-box}.m-view #qp-body{width:100%}.m-view #qp-body *{min-width:0;overflow-wrap:anywhere}.m-view #qp-body .qp-num{overflow-wrap:normal}
+/* light themes: the fixed label colours were picked for dark backgrounds */
+html[data-theme$="light"]{--action-short-rest:#06728b;--action-long-rest:#86600a;--action-dawn:#985405;--coin-silver:#646464;--coin-gold:#806310;--coin-platinum:#4d6681}
+html[data-theme$="light"] .sp-school-abbr{filter:brightness(.55) saturate(1.4)}
+html[data-theme$="light"] .sp-level-group-hdr{color:var(--text)!important}
+html[data-theme$="light"] [style*="color:#b0d4c0"]{color:#3a6b52!important}html[data-theme$="light"] [style*="color:#4dcc85"]{color:#177042!important}html[data-theme$="light"] [style*="color:#c9a84c"]{color:#7d6212!important}html[data-theme$="light"] [style*="color:#20b8c4"]{color:#0b6c74!important}
+html[data-theme="parchment-dark"] .tbtn[style*="color:var(--red)"]{color:#e08a76!important}
+.m-view #disp-speed[title*="Fly "]{font-size:15px!important;line-height:1.25!important}.m-view .panel{margin:0!important}.m-view .m-sec2{margin:0}
+.m-view #ms-spellcasting-wrap{display:flex;flex-direction:column;gap:12px}.m-view #ms-spellcasting-wrap[style*="none"]{display:none}.m-view #ms-spellcasting-wrap .panel{margin:0!important}
+.m-view div:has(> [onclick="doShortRest()"]),.m-view div:has(> [onclick="doDuskReset()"]){display:none!important}     /* rests are in the header */
+.m-view .panel-title > [onclick^="doShortRest"],.m-view .panel-title > [onclick^="doLongRest"]{display:none!important}
+.m-view #antimagic-banner-host:has(> [style*="flex-end"]){order:99}
+.m-view #ms-spell-slots-container{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 16px}
+${N} .m-view .tbtn{min-height:36px;font-size:13px!important}
+${N} .m-view :is(input:not([type=checkbox]):not([type=radio]),select){min-height:38px}
+${N} .m-view .resource-counter-btn{width:38px;height:38px}
+${N} .m-view :is(.save-row,.skill-row){min-height:42px;box-sizing:border-box}
+.m-view .m-with button{font:inherit;color:inherit;background:none;border:0;text-align:left;cursor:pointer}.m-view .m-with-row > button + button{border-left:1px solid var(--border)!important}
+#m-edit{border:1px solid var(--border);border-radius:12px;background:var(--bg2)}
+#m-edit > summary{min-height:50px;padding:0 14px;display:flex;align-items:center;justify-content:space-between;font:600 15px var(--font-ui);color:var(--text-hi);cursor:pointer;list-style:none}
+#m-edit > summary::-webkit-details-marker{display:none}#m-edit > summary::after{content:'Open';color:var(--accent);font-size:14px}#m-edit[open] > summary::after{content:'Close'}
+#m-edit .panel{border:none;border-top:1px solid var(--border);border-radius:0;background:none}
+/* proficiency dots big enough for a thumb, side by side */
+${N} #m-edit [id^="skill-prof-dot-"],${N} #m-edit [id^="skill-exp-dot-"],${N} #m-edit [id^="save-dot-"],${N} .m-view [id^="tool-"] .prof-dot{position:relative;width:20px;height:20px;flex:none;margin:0 5px}
+${N} #m-edit :is([id^="skill-prof-dot-"],[id^="skill-exp-dot-"],[id^="save-dot-"])::after{content:'';position:absolute;inset:-11px -5px}
+${N} #m-edit .skill-row > div:has(> [id^="skill-prof-dot-"]){display:flex!important;flex-direction:row!important;align-items:center;gap:0!important}
+${N} #m-edit [onclick*="stepAbility"]{min-width:38px;min-height:32px}
+/* attacks: name and numbers on one line, the words underneath */
+${N} .m-view .attack-row{display:flex!important;flex-wrap:wrap;align-items:center;gap:6px 12px!important;padding:10px 0}
+${N} .m-view .attack-row > :first-child{flex:1 1 34%;min-width:0}${N} .m-view .attack-row > *{flex:none}
+${N} .m-view .attack-row :is(.attack-name){font-size:15px}
+${N} .m-view .attack-row[title^="Click to view spell"]:has(> :nth-child(5)) > :nth-child(2),${N} .m-view .attack-row > .attack-row-desc{display:block!important;order:9;flex:1 0 100%;padding:0!important}
+.m-view #ms-spell-slots-container .slot-level-count{display:none}
+${N} .m-view #ms-spell-slots-container > :not(:has(.slot-pip)){grid-column:1 / -1}
+${N} .m-view .attack-row > *{max-width:100%;white-space:normal!important}
+${N} .m-view .slot-pip{width:23px;height:23px}${N} .m-view .slot-pips{gap:5px;flex-wrap:nowrap;justify-content:flex-end!important}
+${N} .m-view .mc-class-row{display:flex;flex-wrap:wrap;gap:6px}${N} .m-view .mc-class-row select{flex:1 1 38%;min-width:0;width:auto}
+${N} #page-main #sim-banner{display:block}
+@media (max-width:359px){.m-view #ms-spell-slots-container{grid-template-columns:minmax(0,1fr)}.m-vh .m-fil button{padding:0 8px;font-size:13px}}
+/* what you can do on your turn: a section of the main sheet, a view of Play */
+#ui-turn > summary{cursor:pointer;list-style:none;display:flex;align-items:baseline;gap:10px;margin:0;border:none!important}#ui-turn > summary::-webkit-details-marker{display:none}
+#ui-turn > summary small{font:400 13px var(--font-ui);color:var(--text3);letter-spacing:0;text-transform:none}#ui-turn > summary::after{content:'Show';margin-left:auto;font:600 13px var(--font-ui);color:var(--accent);text-transform:none;letter-spacing:0}#ui-turn[open] > summary::after{content:'Hide'}#ui-turn[open] > summary{margin-bottom:10px}
+:is(#ui-turn,.m-view) #qp-body :is(.qp-top,.qp-bar),
+:is(#ui-turn,.m-view) #qp-body .qp-card:not(:is(#qp-c-action,#qp-c-bonus-action,#qp-c-reaction,#qp-c-other-limited-abilities,#qp-c-magic-items,#qp-c-takes-longer)){display:none!important}
+#ui-turn #qp-body :is(.qp-cols,.qp-main,.qp-mainA,.qp-mainB,.qp-grid2){display:flex!important;flex-direction:column;gap:12px;min-width:0;width:auto;max-width:none}
+#ui-turn #qp-body .qp-side{display:none!important}
+.m-view #qp-body > .qp-foot{display:none}
+${N} #page-m-spells > .m-wide,${N} #page-m-bag > .m-wide{display:none}
+${N} #m-subhead.seg{position:static;margin:-4px 0 12px;padding:0;border:none;min-height:0}
+${N} #m-subhead.seg .m-seg{flex:1}${N} #m-subhead.seg .m-seg button{min-height:40px;padding:0 6px!important;justify-content:center;font-size:14px;color:var(--text2)!important}${N} #m-subhead.seg .m-seg button.on{color:var(--on-accent,#000)!important}
+/* Spells */
+.m-caststrip{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;border:1px solid var(--border);border-radius:12px;overflow:hidden;background:var(--border);margin-bottom:14px}
+.m-caststrip .m-tile{border:none!important;border-radius:0!important;min-height:46px;flex-direction:row;justify-content:space-between;padding:6px 14px}
+.m-slots{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;font-family:var(--font-ui)}
+.m-slot{display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:46px;padding:4px 8px 4px 12px;border:1px solid var(--border);border-radius:10px;background:var(--bg2);font-size:13px;color:var(--text)}
+.m-slot.w{grid-column:1 / -1}.m-slot.out{opacity:.65}.m-slot > span:first-child{white-space:nowrap}.m-slot.w > span:first-child{white-space:normal;min-width:0}
+.m-slot .m-pips{gap:0;flex-wrap:nowrap}
+.m-slot .m-pips button{width:26px!important;height:38px!important;border:none!important;border-radius:0!important;background:none!important;display:flex;align-items:center;justify-content:center}
+.m-slot .m-pips button::before{content:'';width:16px;height:16px;border-radius:50%;border:2px solid var(--accent);box-sizing:border-box}
+.m-slot .m-pips button.on::before{background:var(--accent)}
+@media (max-width:359px){.m-slot .m-pips button{width:22px!important}.m-slot{padding:4px 4px 4px 8px}}
+${N} #page-spells .sp-known-row{display:flex!important;flex-wrap:wrap;gap:4px 6px;padding:8px 0!important}
+${N} #page-spells .sp-known-row > .sp-level-badge{flex:0 0 58px;min-width:0;order:1;overflow:hidden}${N} #page-spells .sp-known-row > .sp-pip{order:0}
+${N} #page-spells .sp-known-row > .sp-name{order:2;flex:1 1 calc(100% - 140px);min-width:0;white-space:normal;font-size:15px}
+${N} #page-spells .sp-known-row > .sp-del-btn{order:3;opacity:.7}
+${N} #page-spells .sp-known-row > .sp-tags{order:4;margin-left:20px}${N} #page-spells .sp-known-row > .sp-tag{order:5}
+${N} #page-spells .panel-title .tbtn:is([onclick="doShortRest()"],[onclick="doLongRest()"]){display:none!important}
+${N} #page-inventory .inv-row .tbtn{min-width:40px}
+/* Character */
+${N} .m-ab{padding:8px 4px 7px;position:relative}
+${N} .m-ab .m-mod{font-size:24px}
+${N} .m-sk{min-height:44px;padding:6px 10px}${N} .m-sk .m-skn{color:var(--text2)}${N} .m-sk.pr .m-skn{color:var(--text-hi);font-weight:600}
+${N} .m-sk .m-skn small{display:none}
+/* More */
+.m-pgs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+#content .m-pg{min-height:80px;padding:12px 4px 10px!important;border:1px solid var(--border)!important;border-radius:12px!important;background:var(--bg2)!important;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;text-align:center!important;font:500 13px/1.2 var(--font-ui);color:var(--text)!important}
+#content .m-pg svg{color:var(--accent)}#content .m-pg:active{background:var(--bg3)!important}
+${N} #page-m-more .m-sec h2{margin:0 4px 8px}
+${N} #page-m-more .m-row{min-height:50px;padding:8px 14px!important}
+/* the page's own title repeats the back bar's */
+${N} #page-horde .hz-title{display:none}
+${N} #page-titan > div:first-child > div:first-child:not(#titan-body):not(.tt-bar){display:none}
+${N} :is(#page-titan,#page-horde,#page-wildshape) > div:first-child{padding:0!important}
+${N} #page-titan .tt-tab{min-height:40px;font-size:13px;padding:0 12px}
+${N} .crc-vitals .crc-v{font-size:17px!important;white-space:nowrap}
+${N} .page .spells-layout .panel-title{flex-wrap:wrap}
+${N} .panel-title :is(.tbtn){min-height:36px}
+/* signing in, on every screen */
+body.ui-new .login-box{border-radius:14px;box-shadow:none}
+body.ui-new .login-title{font:600 24px/1.2 var(--font-ui);letter-spacing:0;text-transform:none}
+body.ui-new .login-sub{font:400 14px/1.4 var(--font-ui);letter-spacing:0;text-transform:none;color:var(--text2)}
+body.ui-new .login-divider{display:none}
+body.ui-new #login-screen .field-label{font-size:14px;letter-spacing:0;text-transform:none;margin-top:16px}
+body.ui-new .login-link{font:400 14px var(--font-ui);letter-spacing:0;text-transform:none;min-height:46px;border-radius:10px;background:none}
+body.ui-new #login-btn{border-radius:10px;letter-spacing:0;text-transform:none}
+${N} .login-box{border:none;background:none;padding:28px 8px}
+${N} .login-title,${N} .login-sub{text-align:left}
+`;
+  const st = document.createElement('style'); st.id = 'ui-new-phone-css'; st.textContent = css; document.head.appendChild(st);
+  const $ = id => document.getElementById(id), phone = () => document.documentElement.classList.contains('m-ui');
+
+  // ── what you can do on your turn ────────────────────────
+  // Quick Play as a sheet of its own is retired: everything on it was a smaller copy of something here, except its list
+  // of what you can do as an Action, a Bonus Action and a Reaction. That list (step 8 still builds it) is a section now.
+  if (window.uiRestorePanels) uiRestorePanels();      // panels in their own columns while the section is added
+  const atk = $('attacks-panel-body')?.closest('.panel');
+  if (atk && !$('ui-turn')) {
+    const d = document.createElement('details'); d.id = 'ui-turn'; d.className = 'panel';
+    d.innerHTML = '<summary class="panel-title">On your turn <small>actions, bonus actions and reactions</small></summary>';
+    atk.after(d); d.appendChild($('qp-body')); d.addEventListener('toggle', () => turn());
+  }
+  let tq = null;
+  const turnShown = () => { const b = $('qp-body'); return !!b && !!currentChar && b.offsetParent !== null; };
+  function turn(now) { clearTimeout(tq); tq = setTimeout(() => { const a = document.activeElement; if (!turnShown() || (a && a.closest('#qp-body') && a.matches('input,select,textarea'))) return; try { renderQuickPlay(); } catch (e) { console.warn('[turn list]', e); } }, now ? 0 : 80); }
+  ['debouncedSave', 'recalcAll', 'handleRemoteCharUpdate', 'applyAtlasChange', 'doShortRest', 'doLongRest', 'doDuskReset', 'doDawnReset'].forEach(fn => { const o = window[fn]; if (typeof o === 'function') window[fn] = function () { const r = o.apply(this, arguments); if (turnShown()) turn(); after(); return r; }; });
+
+  // ── Play and Character: the main sheet's own panels, in short views ──
+  // Panels are MOVED here (and back), so a phone has every control the main sheet has. Anything a later step adds to the
+  // main sheet lands under Trackers rather than going missing.
+  const P = { 'm-play': [['fight', 'Fight'], ['turn', 'Actions'], ['health', 'Health'], ['track', 'Trackers']], 'm-char': [['stats', 'Stats'], ['defence', 'Defence'], ['build', 'Build']] };
+  const HOMES = [['fight', ['attacks-panel-body', 'active-effects-strip', '#ms-spellcasting-wrap', 'resource-tracker-body', 'stored-rolls-body', '#antimagic-banner-host']],
+    ['health', ['hp-max', 'conditions-grid', 'exh-pips', 'boons-curses-list']], ['track', ['cont-pips', 'drunk-pips', 'dc-calc-result']],
+    ['stats', ['ability-block', 'saves-block', 'skills-block']], ['defence', ['disp-ac', 'qs-prof']],
+    ['build', ['ci-name', 'class-choices-body', 'tool-profs-block', 'lang-profs-block', 'ci-features']]];
+  const view = {}; try { Object.assign(view, JSON.parse(localStorage.getItem('m_views') || '{}')); } catch (e) {}
+  Object.keys(P).forEach(k => { if (!P[k].some(v => v[0] === view[k])) view[k] = P[k][0][0]; });
+  const parked = [];
+  const park = (el, to) => { if (!el || !to) return; const m = document.createComment('m'); el.replaceWith(m); to.appendChild(el); parked.push([el, m]); };
+  const V = k => document.querySelector(`.m-view[data-v="${k}"]`);
+  let up = false;
+  window.uiPhonePages = function (want) {
+    if (!want) { if (!up) return; up = false; while (parked.length) { const [el, m] = parked.pop(); m.replaceWith(el); } const b = $('sim-banner'); if (b) $('page-main').prepend(b); return; }
+    if (up || !$('page-m-play')) return; up = true;
+    Object.keys(P).forEach(k => { const pg = $('page-' + k); if (pg.querySelector('.m-vh')) return;
+      pg.innerHTML = `<div class="m-vh"><div class="m-fil" role="group" aria-label="Show"></div></div>` + P[k].map(([v]) => `<div class="m-view" data-v="${v}">${v === 'stats' ? '<details id="m-edit"><summary>Edit scores, saves and skills</summary></details><div id="m-char-in"></div>' : v === 'build' ? '<div class="m-pgs" id="m-build-links"></div>' : ''}</div>`).join(''); });
+    HOMES.forEach(([v, ids]) => { const to = v === 'stats' ? $('m-edit') : V(v); ids.forEach(i => park(i[0] === '#' ? $(i.slice(1)) : $(i)?.closest('.panel'), to)); });
+    if (!$('m-with')) { const w = document.createElement('div'); w.id = 'm-with'; V('fight').insertBefore(w, $('ms-spellcasting-wrap')); } else V('fight').insertBefore($('m-with'), $('ms-spellcasting-wrap'));
+    park($('qp-body'), V('turn'));
+    document.querySelectorAll('#page-main .main-left > *,#page-main .main-mid > *,#page-main .main-right > *').forEach(e => { if (e.id !== 'ui-turn' && !e.classList.contains('modal-overlay') && (e.classList.contains('panel') || e.querySelector('.panel'))) park(e, V('track')); });
+    $('m-build-links').innerHTML = [['features', 'Features'], ['feats', 'Feats'], ['background', 'Background']].map(([k, l]) => `<button class="m-pg" onclick="switchPage('${k}')">${uiIcon(k, 24)}<span>${l}</span></button>`).join('');
+    Object.keys(P).forEach(paint);
+  };
+  function paint(pg) {
+    const page = $('page-' + pg), f = page?.querySelector('.m-vh .m-fil'); if (!f) return;
+    f.innerHTML = P[pg].map(([v, l]) => `<button type="button" data-m-view class="${v === view[pg] ? 'on' : ''}" aria-pressed="${v === view[pg]}" onclick="mView('${pg}','${v}')">${l}</button>`).join('');
+    page.querySelectorAll('.m-view').forEach(e => e.classList.toggle('on', e.dataset.v === view[pg]));
+    if (page.classList.contains('active')) { after(true); if (view[pg] === 'turn') turn(1); try { autoGrowAllTextareas(page); } catch (e) {} }
+  }
+  window.mView = function (pg, v, keep) { view[pg] = v; try { localStorage.setItem('m_views', JSON.stringify(view)); } catch (e) {} paint(pg); if (!keep) $('content').scrollTop = 0; };
+  // the parts of those pages that are drawn, not moved
+  let aq = null;
+  function after(now) {
+    if (!up) return; clearTimeout(aq);
+    aq = setTimeout(() => { const sb = $('sim-banner'); if (sb && sb.parentElement !== V('fight')) V('fight').prepend(sb);      // "this sheet is a simulacrum"
+      const pg = document.querySelector('#content > .page.active')?.id;
+      if (pg === 'page-m-play' && view['m-play'] === 'fight') { const h = $('m-with'), w = (window.mWithYou && mWithYou()) || ''; if (h._h !== w) h.innerHTML = h._h = w; h.style.display = w ? '' : 'none'; }
+      if (pg === 'page-m-char' && view['m-char'] === 'stats') { try { mRenderChar(); } catch (e) {} } }, now ? 0 : 120);
+  }
+  document.addEventListener('click', e => { if (up && e.target.closest?.('#m-edit')) after(); }, true);      // on the way down: a tapped dot is redrawn before the click comes back up
+  document.addEventListener('change', e => { if (up && e.target.closest?.('#m-edit')) after(); });
+
+  // Play is where the sheet opens on a phone; links to the old pages land on the new ones
+  { const o = window.switchPage; window.switchPage = function (pg) { const a = [...arguments]; if (pg === 'quickplay') a[0] = phone() ? 'm-play' : 'main'; if (phone() && up && pg === 'main') a[0] = 'm-play'; const r = o.apply(this, a); if (P[a[0]]) paint(a[0]); else if (turnShown()) turn(); return r; }; }
+  { const o = window.uiGo; window.uiGo = function (id) { if (!phone()) return o(id); const e = $(id), v = e?.closest('.m-view'); if (!v) return; const pg = v.closest('.page').id.slice(5); switchPage(pg); mView(pg, v.dataset.v);
+    const x = $('cond-profs-expanded'); if (id === 'conditions-grid' && x && x.style.display === 'none') toggleProfPanelExpanded('cond');
+    setTimeout(() => { const C = $('content'), p = e.closest('.panel') || e; C.scrollTop += p.getBoundingClientRect().top - C.getBoundingClientRect().top - 70; }, 60); }; }
   applySheetLook();
 })();
 </script>
