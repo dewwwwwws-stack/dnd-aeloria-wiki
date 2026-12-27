@@ -4929,6 +4929,15 @@ body.preview-readonly #mi-detail-edit-row * {
   </div>
 </div>
 
+<div class="modal-overlay hidden" id="wild-trade-modal" style="background:rgba(0,0,0,.6);backdrop-filter:blur(3px)">
+  <div class="modal-box" style="max-width:520px;max-height:calc(85vh / var(--zoom, 1));display:flex;flex-direction:column;padding:0">
+    <div style="padding:16px 20px 12px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:12px;flex-shrink:0">
+      <div class="modal-title" style="border:none;padding:0;margin:0">Wild Shape and spell slots</div>
+      <button class="tbtn" style="margin-left:auto" onclick="closeModal('wild-trade-modal')">✕ Close</button>
+    </div>
+    <div id="wild-trade-body" style="overflow-y:auto;padding:16px 20px;flex:1"></div>
+  </div>
+</div>
 <div class="modal-overlay hidden" id="font-of-magic-modal" style="background:rgba(0,0,0,.6);backdrop-filter:blur(3px)">
   <div class="modal-box" style="max-width:560px;max-height:calc(85vh / var(--zoom, 1));display:flex;flex-direction:column;padding:0">
     <div style="padding:16px 20px 12px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:12px;flex-shrink:0">
@@ -22975,7 +22984,10 @@ const PHB_CLASS_RESOURCES     = {
     },
     {
       "id": "wild_resurgence",
-      "name": "Wild Resurgence",
+      "name": "Wild Resurgence: level 1 slot",
+      "featureName": "Wild Resurgence",
+      "recoveryNote": "Counts only trading a Wild Shape use for a level 1 slot. Trading a slot for a Wild Shape use has no rest limit.",
+      "extraButton": ["⇄ Trade uses and slots", "openWildTrade()"],
       "recovery": "long",
       "maxByLevel": [
         0,
@@ -23002,7 +23014,7 @@ const PHB_CLASS_RESOURCES     = {
       ],
       "desc": "In addition, you can expend one use of Wild Shape (no action required) to give yourself a level 1 spell slot, but you can't do so again until you finish a Long Rest."
     },
-    { "id": "nature_magician", "name": "Nature Magician", "recovery": "long",
+    { "id": "nature_magician", "name": "Nature Magician", "recovery": "long", "featureName": "Archdruid", "extraButton": ["⇄ Trade uses for a slot", "openWildTrade()"],
       "maxByLevel": [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
       "desc": "You can convert uses of Wild Shape into a spell slot (no action required). Choose a number of your unexpended uses of Wild Shape and convert them into a single spell slot, with each use contributing 2 spell levels. For example, if you convert two uses of Wild Shape, you produce a level 4 spell slot. Once you use this benefit, you can't do so again until you finish a Long Rest." }
   ],
@@ -33913,7 +33925,9 @@ function computeSpellSlotsForChar(char) {
   const warlockEntry    = classes.find(c => (c.class||'').toLowerCase() === 'warlock');
 
   // Same rule as the player's own Spells tab (spellSlotTable).
-  const rawLevels = spellSlotTable(classes).map((max, i) => ({ level: i + 1, max }));
+  // plus slots made during the day (Font of Magic, Wild Resurgence, Nature Magician): they can be cast with like any other
+  const made = char._fontOfMagicBonusSlots || {}, table = spellSlotTable(classes);
+  const rawLevels = Array.from({ length: 9 }, (_, i) => ({ level: i + 1, max: (table[i] || 0) + (parseInt(made[i + 1]) || 0) }));
 
   const levels = rawLevels.filter(l => l.max > 0).map(l => {
     let usedCount = 0;
@@ -57108,6 +57122,7 @@ function renderResourceEntry(def, level, prof) {
     `;
   }
 
+  if (def.extraButton) html += `<button type="button" class="tbtn" style="font-size:10px;padding:5px 12px;margin-top:6px;align-self:flex-start" onclick="${def.extraButton[1]}">${def.extraButton[0]}</button>`;
   entry.innerHTML = html;
   return entry;
 }
@@ -69544,6 +69559,7 @@ function renderWildShapeList() {
         </span>
         <button onclick="useWildShape()" style="font-family:var(--font-ui);font-size:9px;padding:3px 8px;background:var(--accent);border:none;border-radius:var(--radius);color:#000;cursor:pointer;font-weight:600">Use</button>
         <button onclick="resetWildShapeUses()" style="font-family:var(--font-ui);font-size:9px;padding:3px 8px;background:var(--bg3);border:1px solid var(--border);border-radius:var(--radius);color:var(--text2);cursor:pointer">⟳ SR</button>
+        ${(getClassLevelCount('druid') || 0) >= 5 ? '<button onclick="openWildTrade()" style="font-family:var(--font-ui);font-size:9px;padding:3px 8px;background:var(--bg3);border:1px solid var(--border);border-radius:var(--radius);color:var(--text2);cursor:pointer">⇄ Trade with spell slots</button>' : ''}
         <span style="font-family:var(--font-ui);font-size:10px;color:var(--text3);margin-left:6px">
           Known: <span style="color:${knownForms.length >= knownMax ? 'var(--accent)' : 'var(--text)'};font-weight:600">${knownForms.length}</span> / ${knownMax}
         </span>
@@ -81129,7 +81145,7 @@ html.m-ui body.preview-readonly [data-m-view-input] { cursor: text !important; }
       if (m[6] != null) terms.push({ sign: sg, flat: parseInt(m[6], 10) });
       else {
         const n = m[2] ? parseInt(m[2], 10) : 1, die = m[3] === '%' ? 100 : parseInt(m[3], 10);
-        if (!n || n > 100 || !die || die > 1000) return null;
+        if (!n || n > 1000 || !die || die > 1000) return null;
         terms.push({ sign: sg, n, die, keep: m[4] || null, k: m[5] ? parseInt(m[5], 10) : null });
       }
     }
@@ -82026,12 +82042,13 @@ html.m-ui #dr-log{left:0;right:0;top:0;bottom:0;width:auto;border-radius:0;z-ind
     else if (a === 'clear') { ls(histKey(), null); S.last = null; S.err = ''; S.typed = ''; if (window.Dice3D) Dice3D.clear(); hideCard(); render(); $('dr-expr')?.focus(); }
     else if (a === 'log') { close(); dmToggle(true); }
   }
+  const cantRead = v => (String(v || '').match(/\d+(?=\s*d)/gi) || []).some(n => +n > 1000) ? 'That\u2019s too many: up to 1,000 of one kind of die at a time.' : 'That\u2019s not a roll I can read. Type /help for examples.';
   function typed(v) {
     v = String(v || '').trim(); S.typed = v;
     if (!v) return;
     if (/^\/?help$/i.test(v)) { S.last = null; S.err = ''; render(); return; }
     const t = parseRoll(v);
-    if (!t) { S.err = 'That isn’t a roll I can read. Type /help for examples.'; render(); return; }
+    if (!t) { S.err = cantRead(v); render(); return; }
     const single20 = t.length >= 1 && t.filter(x => x.die === 20).length === 1 && t.find(x => x.die === 20).n === 1;
     S.err = '';
     roll(v, { kind: single20 ? 'check' : 'other', test: single20 || t.some(x => x.die === 20 && x.keep), adv: single20 && S.mode !== 'normal' ? S.mode : null, label: v });
@@ -82067,7 +82084,7 @@ html.m-ui #dr-log{left:0;right:0;top:0;bottom:0;width:auto;border-radius:0;z-ind
   function roll(expr, o) {
     o = o || {};
     let r = runRoll(expr, o);
-    if (!r) { S.err = 'That isn’t a roll I can read. Type /help for examples.'; open(); render(); return null; }
+    if (!r) { S.err = cantRead(expr); open(); render(); return null; }
     if (o.twice) {
       const r2 = runRoll(expr, o), hi = r2.total > r.total ? r2 : r, lo = hi === r ? r2 : r;
       r = Object.assign({}, hi, { twice: true, other: lo.total, dice: hi.dice.concat(lo.dice.map(d => Object.assign({}, d, { kept: false, term: 100 + d.term }))), label: (o.label || expr) + ' (rolled twice, kept the higher)' });
@@ -104499,6 +104516,68 @@ let _cmRecalcBusy = false;
     } finally { _cmRecalcBusy = false; }
     return out; };
   window.recalcAll = recalcAll; }
+
+// ═══ WILD RESURGENCE AND NATURE MAGICIAN: trading Wild Shape uses and spell slots (27 Dec 2026) ═══
+// Wild Resurgence (Druid 5): with no uses left, a slot of any level gives one use (once on each of your turns, no rest limit);
+// one use gives a level 1 slot (once per Long Rest). Nature Magician (Druid 20): any number of uses become one slot, two
+// levels each (once per Long Rest). Slots beyond your normal number sit with Font of Magic's and go on a Long Rest.
+let _wtLast = null;
+const _wtKeys = ['spell_slots_used', '_fontOfMagicBonusSlots', '_wsUsesUsed', 'resources'];
+function _wtState() {
+  const c = currentChar, lv = getClassLevelCount('druid') || 0, max = getWildShapeUsesMax(), left = Math.max(0, max - (parseInt(c._wsUsesUsed, 10) || 0));
+  const ss = computeSpellSlotsForChar(c), slots = (ss.levels || []).map(l => ({ level: l.level, left: l.max - l.used, pact: false })).concat(ss.warlock ? [{ level: ss.warlock.slotLevel, left: ss.warlock.max - ss.warlock.used, pact: true }] : []);
+  const done = id => (parseInt((c.resources || {})[id], 10) || 0) >= 1;
+  return { lv, max, left, slots, usedWR: done('wild_resurgence'), usedNM: done('nature_magician') };
+}
+// older saves hold a count of used slots instead of one mark per slot
+function _wtMarks(level, n) { const u = currentChar.spell_slots_used = currentChar.spell_slots_used || {}, k = i => `slot_${level}_${i}`, c = parseInt(u[`slot_${level}`], 10) || 0; if (c && ![...Array(n).keys()].some(i => u[k(i)])) for (let i = 0; i < Math.min(c, n); i++) u[k(i)] = true; delete u[`slot_${level}`]; return { u, k }; }
+function _wtGiveSlot(level) {
+  const L = (computeSpellSlotsForChar(currentChar).levels || []).find(l => l.level === level), n = L ? L.max : 0, { u, k } = _wtMarks(level, n);
+  for (let i = n - 1; i >= 0; i--) if (u[k(i)]) { u[k(i)] = false; return; }
+  const b = currentChar._fontOfMagicBonusSlots = currentChar._fontOfMagicBonusSlots || {}; b[level] = (parseInt(b[level], 10) || 0) + 1;
+}
+function _wtTakeSlot(level, pact) {
+  const ss = computeSpellSlotsForChar(currentChar);
+  if (pact) { const n = ss.warlock ? ss.warlock.max : 0, u = currentChar.spell_slots_used = currentChar.spell_slots_used || {}; for (let i = 0; i < n; i++) if (!u[`pact_slot_${i}`]) { u[`pact_slot_${i}`] = true; return true; } return false; }
+  const L = (ss.levels || []).find(l => l.level === level), n = L ? L.max : 0, { u, k } = _wtMarks(level, n);
+  for (let i = 0; i < n; i++) if (!u[k(i)]) { u[k(i)] = true; return true; }
+  return false;
+}
+function _wtDone(msg) {
+  if (typeof debouncedSave === 'function') debouncedSave();
+  for (const f of ['renderSpellSlots', 'renderKnownSpells', 'renderResourceTracker', 'renderWildShapeList', 'renderTitanTab']) { try { if (typeof window[f] === 'function') window[f](); } catch (e) { console.warn('[wild trade]', f, e); } }
+  try { _cmRefresh(true); } catch (e) {}
+  wildTradeDraw(); if (msg && typeof toast === 'function') toast(msg, 'ok');
+}
+function _wtKeep() { _wtLast = JSON.stringify(Object.fromEntries(_wtKeys.map(k => [k, currentChar[k]]))); }
+function wildTradeSlotToUse(level, pact) {
+  if (!currentChar || window._previewMode) return; const S = _wtState(); if (S.lv < 5 || S.left > 0) return;
+  _wtKeep(); if (!_wtTakeSlot(level, pact)) { _wtLast = null; return; }
+  currentChar._wsUsesUsed = Math.max(0, S.max - 1); _wtDone(`Level ${level} slot spent: 1 Wild Shape use back`);
+}
+function wildTradeUseToSlot() {
+  if (!currentChar || window._previewMode) return; const S = _wtState(); if (S.lv < 5 || !S.left || S.usedWR) return;
+  _wtKeep(); currentChar._wsUsesUsed = S.max - S.left + 1; (currentChar.resources = currentChar.resources || {}).wild_resurgence = 1; _wtGiveSlot(1); _wtDone('1 Wild Shape use spent: level 1 slot gained');
+}
+function wildTradeMagician(n) {
+  if (!currentChar || window._previewMode) return; const S = _wtState(); if (S.lv < 20 || S.usedNM || n < 1 || n > S.left || n > 4) return;
+  _wtKeep(); currentChar._wsUsesUsed = S.max - S.left + n; (currentChar.resources = currentChar.resources || {}).nature_magician = 1; _wtGiveSlot(n * 2); _wtDone(`${n} Wild Shape use${n > 1 ? 's' : ''} spent: level ${n * 2} slot gained`);
+}
+function wildTradeUndo() { if (!currentChar || !_wtLast) return; const o = JSON.parse(_wtLast); _wtLast = null; _wtKeys.forEach(k => { if (o[k] === undefined) delete currentChar[k]; else currentChar[k] = o[k]; }); _wtDone('Undone'); }
+function wildTradeDraw() {
+  const el = document.getElementById('wild-trade-body'); if (!el || !currentChar) return; const S = _wtState();
+  const btn = (t, f, off) => `<button type="button" class="tbtn" style="font-size:13px;min-height:40px;padding:6px 12px${off ? ';opacity:.4;cursor:not-allowed' : ''}" ${off ? 'disabled' : `onclick="${f}"`}>${t}</button>`;
+  const part = (title, limit, note, inner) => `<section style="padding:12px 0;border-top:1px solid var(--border)"><div style="display:flex;justify-content:space-between;gap:10px;align-items:baseline;flex-wrap:wrap"><b style="font-size:15px;color:var(--text)">${title}</b><span style="font-size:12px;color:var(--text2)">${limit}</span></div><p style="font-size:13px;line-height:1.45;color:var(--text2);margin:4px 0 8px">${note}</p><div style="display:flex;flex-wrap:wrap;gap:6px">${inner}</div></section>`;
+  const have = S.slots.filter(l => l.left > 0);
+  el.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding-bottom:12px"><span style="font-size:15px;color:var(--text)">Wild Shape uses: <b>${S.left}</b> of ${S.max}</span>${_wtLast ? btn('Undo last', 'wildTradeUndo()') : ''}</div>`
+    + part('Slot → Wild Shape use', 'Once on each of your turns', S.left ? 'Wild Resurgence. Only when you have no uses left: spend those first.' : 'Wild Resurgence. A slot of any level gives one use, so spend your lowest.',
+      have.length ? have.map(l => btn(`${l.pact ? 'Pact slot, level' : 'Level'} ${l.level} (${l.left} left)`, `wildTradeSlotToUse(${l.level},${l.pact})`, S.left > 0)).join('') : '<span style="font-size:13px;color:var(--text2)">No spell slots left.</span>')
+    + part('Wild Shape use → level 1 slot', S.usedWR ? 'Used until a Long Rest' : 'Once per Long Rest', 'Wild Resurgence.', btn('Spend 1 use, gain a level 1 slot', 'wildTradeUseToSlot()', S.usedWR || !S.left))
+    + (S.lv >= 20 ? part('Wild Shape uses → one bigger slot', S.usedNM ? 'Used until a Long Rest' : 'Once per Long Rest', 'Nature Magician. Each use adds two spell levels.', [1, 2, 3, 4].filter(n => n <= S.max).map(n => btn(`${n} use${n > 1 ? 's' : ''} → level ${n * 2}`, `wildTradeMagician(${n})`, S.usedNM || n > S.left)).join('')) : '')
+    + '<p style="font-size:12px;color:var(--text2);margin:4px 0 0">No action needed for any of these. Slots you gain beyond your normal number last until a Long Rest.</p>';
+}
+function openWildTrade() { if (!currentChar || (getClassLevelCount('druid') || 0) < 5) return; _wtLast = null; wildTradeDraw(); openModal('wild-trade-modal'); }
+Object.assign(window, { openWildTrade, wildTradeDraw, wildTradeSlotToUse, wildTradeUseToSlot, wildTradeMagician, wildTradeUndo });
 </script>
 <script>// ═══════════════════════════════════════════════════════════════════════
 // WARRIOR OF MYSTIC BREWS (Monk, World of Warcraft) - wired (step 85, 8 Dec 2026)
