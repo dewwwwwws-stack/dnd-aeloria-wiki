@@ -80776,14 +80776,14 @@ html.m-ui body.preview-readonly [data-m-view-input] { cursor: text !important; }
     st.textContent = `#d3-stage{position:fixed;inset:0;z-index:10051;pointer-events:none;display:none}
 #d3-stage.on{display:block}
 #d3-stage.fading{opacity:0;transition:opacity .45s ease-out}
-#d3-cv,#d3-gl{position:absolute;inset:0;width:100%;height:100%}#d3-gl[hidden],#d3-cv[hidden]{display:none}`;
+#d3-cv{position:absolute;inset:0;width:100%;height:100%}#d3-gl{position:absolute;left:0;top:0;width:1px;height:1px;contain:strict}#d3-gl[hidden],#d3-cv[hidden]{display:none}`;
     document.head.appendChild(st);
     stage = document.createElement('div'); stage.id = 'd3-stage'; stage.setAttribute('aria-hidden', 'true');
     stage.innerHTML = '<canvas id="d3-cv" hidden></canvas><canvas id="d3-gl"></canvas>';
     document.body.appendChild(stage);
     cv = stage.querySelector('#d3-cv'); ctx = cv.getContext('2d'); glc = stage.querySelector('#d3-gl');
     if (window.DiceGL && !window._diceNoGL) { DiceGL.init(glc); DiceGL.onLost = () => { useGL(); size(); redraw(); }; }
-    useGL(); size(); addEventListener('resize', () => { size(); redraw(); });
+    useGL(); size(); addEventListener('resize', () => { size(); area = null; redraw(); });
     // keep the dice in the tray when the panel scrolls
     document.addEventListener('scroll', () => { if (opt.tray) redraw(); }, true);
   }
@@ -80820,24 +80820,47 @@ html.m-ui body.preview-readonly [data-m-view-input] { cursor: text !important; }
   }
   const lastOf = b => b.frames[b.frames.length - 1];
   const topOf = b => { if (b.top != null) return b.top; const q = Q.mul(lastOf(b).q, b.fix); let z = -2, t = 0; b.shape.faces.forEach((fc, i) => { const n = Q.rot(q, fc.n)[2]; if (n > z) { z = n; t = i; } }); return (b.top = b.kind === 4 ? -1 : t); };
+  // the part of the screen this throw uses: only that is painted, not the whole window
+  let area = null;
+  function region() {
+    if (opt.tray) return { x: trayAt.x, y: trayAt.y, w: Math.round(trayAt.w), h: Math.round(trayAt.h) };
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; const put = (x, y, r) => { x0 = Math.min(x0, x - r); x1 = Math.max(x1, x + r); y0 = Math.min(y0, y - r); y1 = Math.max(y1, y + r); };
+    bodies.forEach(b => {
+      b.frames.forEach(f => { if (!f) return; const c = toScreen(f.p), h = f.p[2], r = b.sc * 1.7 * (1 + h / 900) + 8; put(c[0], c[1], r); put(f.p[0] + h * .42, (f.p[1] + h * .5) * CT, r); });
+      if (b.crit && b.kept !== false) { const c = toScreen(lastOf(b).p); put(c[0], c[1], b.sc * 4.2); put(c[0], c[1] + 150, b.sc * 2); }
+    });
+    x0 = Math.max(0, Math.floor(x0)); y0 = Math.max(0, Math.floor(y0)); x1 = Math.min(W, Math.ceil(x1)); y1 = Math.min(H, Math.ceil(y1));
+    return { x: x0, y: y0, w: Math.max(0, x1 - x0), h: Math.max(0, y1 - y0) };
+  }
+  // a device that can't keep up gets slightly less fine dice instead of jerky ones; if that doesn't help, it goes back
+  const QUAL = [1, .8, .62]; let qual = 0, qLock = false, gaps = [], lastT = 0, before = 0;
+  function pace(now) {
+    const g = now - lastT; lastT = now; if (qLock || landed || g > 250 || g <= 0) return;
+    gaps.push(g); if (gaps.length < 14) return;
+    const m = gaps.slice(4).sort((a, b) => a - b)[5]; gaps = [];
+    if (before) { if (m > before * .88) { qual--; qLock = true; } before = 0; }
+    else if (m > 23 && qual < QUAL.length - 1) { before = m; qual++; }
+  }
   function drawGL(now) {
-    const el = (now - t0) / 1000; let off = [0, 0];
+    const el = (now - t0) / 1000; let at = [0, 0];
     if (opt.tray) {
       const r = opt.tray.isConnected ? rectOf(opt.tray) : { w: 0 }; if (!r.w) { if (!landed) raf = requestAnimationFrame(frame); return; }
-      off = [r.x - trayAt.x, r.y - trayAt.y];
-      const clip = `inset(${Math.max(0, r.y)}px ${Math.max(0, W - r.x - r.w)}px ${Math.max(0, H - r.y - r.h)}px ${Math.max(0, r.x)}px round 10px)`; if (glc.style.clipPath !== clip) glc.style.clipPath = clip;
-    } else if (glc.style.clipPath) glc.style.clipPath = '';
+      at = [r.x - trayAt.x, r.y - trayAt.y];
+    }
+    const A = area || (area = region()); if (!A.w || !A.h) { if (!landed) raf = requestAnimationFrame(frame); return; }
+    { const st = `left:${A.x + at[0]}px;top:${A.y + at[1]}px;width:${A.w}px;height:${A.h}px;${opt.tray ? 'clip-path:inset(0px round 10px)' : ''}`; if (glc._st !== st) glc.style.cssText = glc._st = st; }
+    pace(now);
     const len = Math.max(...bodies.map(b => b.frames.length)), done = el * FPS >= len - 1;
     if (done && !tLand) { tLand = now; burst(); }
     const after = tLand ? (now - tLand) / 1000 : 0, ease = Math.min(1, after / .35);
     playHits(el);
+    // the glow and sparks play on for a moment after the result is in; the last picture, at rest, is always drawn at full sharpness
+    const more = !done || after < (crits.length ? 2.6 : .75);
     const list = []; bodies.forEach(b => { const f = pose(b, el); if (!f) return;
       const kept = b.kept !== false, cr = b.crit;
       list.push({ b, q: Q.mul(f.q, b.fix), o: f.p, sc: b.sc, seed: b.seed, dim: kept ? 0 : ease, top: tLand && kept ? topOf(b) : -1,
         glow: !tLand || !kept ? 0 : cr ? Math.min(1, after / .15) * (.75 + .25 * Math.cos(after * 5)) : Math.max(0, 1 - Math.abs(after - .22) / .45) * .55, crit: cr === 'success' ? [1, .62, .16] : cr === 'fail' ? [1, .05, .03] : null }); });
-    DiceGL.draw({ w: W, h: H, dpr: DPR, off, set: opt.set, dice: list, fx: effects(after) });
-    // the glow and sparks play on for a moment after the result is in
-    const more = !done || after < (crits.length ? 2.6 : .75);
+    DiceGL.draw({ w: A.w, h: A.h, dpr: Math.max(1, Math.min(DPR * (more ? QUAL[qual] : 1), Math.sqrt(2.6e6 / (A.w * A.h)))), off: [-A.x, -A.y], set: opt.set, dice: list, fx: effects(after) });
     if (done) finishNow();
     raf = more && bodies.length ? requestAnimationFrame(frame) : 0;
   }
@@ -80960,7 +80983,7 @@ html.m-ui body.preview-readonly [data-m-view-input] { cursor: text !important; }
     ensure(); cancelAnimationFrame(raf); raf = 0;
     const sh = shapes();
     opt = Object.assign({}, o, { colour: colourOf(o.colour), set: window.DiceGL ? DiceGL.setOf(o.colour) : null, instant: o.instant || still() });
-    tLand = 0; crits = []; sparks = []; soundOn();
+    tLand = 0; crits = []; sparks = []; area = null; gaps = []; before = 0; lastT = 0; soundOn();
     const list = [];
     dice.forEach(d => {
       if (d.die === 100) { const v = d.v % 100, tens = Math.floor(v / 10), units = v % 10; list.push({ kind: 10, want: tens === 0 ? 10 : tens, show: x => String((x % 10) * 10).padStart(2, '0'), kept: d.kept, crit: d.crit }, { kind: 10, want: units === 0 ? 10 : units, show: x => String(x % 10), kept: d.kept, crit: d.crit }); }
@@ -81013,6 +81036,16 @@ html.m-ui body.preview-readonly [data-m-view-input] { cursor: text !important; }
     guardT = setTimeout(() => { if (!landed) { console.warn('[dice 3d] the animation stalled - showing the result'); try { const n = performance.now() + 1e6; useGL() ? drawGL(n) : drawFrame(n); } catch (e) {} finishNow(); } }, longest / FPS * 1000 + 2500);
     return list.length;
   }
+  // get the dice ready in quiet moments after the sheet opens, so the first throw doesn't wait
+  let warmed = '';
+  function warm(key) {
+    if (landed === false || warmed === (key || 'sheet')) return; warmed = key || 'sheet';
+    try { ensure(); if (!useGL()) return; const sh = shapes(), idle = f => window.requestIdleCallback ? requestIdleCallback(f, { timeout: 3000 }) : setTimeout(f, 60);
+      const go = () => { Dice3D.thumb && DiceGL.warm(DiceGL.setOf(key), [20, 6, 8, 12, 4, 10].map(k => ({ kind: k, shape: sh[k], show: k === 10 ? x => String(x % 10) : x => String(x) })), idle, d20Pose()); };
+      document.fonts && document.fonts.load ? document.fonts.load('700 40px Jost', '0123456789').then(go, go) : go();
+    } catch (e) { console.warn('[dice 3d] getting ready', e); }
+  }
+  function d20Pose() { const sh = shapes()[20], f = sh.faces.find(x => x.val === 20); let q = Q.fromTo(f.n, [0, 0, 1]); const u = Q.rot(q, f.up); q = Q.mul(Q.axis([0, 0, 1], -Math.PI / 2 - Math.atan2(u[1], u[0])), q); return { b: { kind: 20, shape: sh, show: x => String(x) }, q }; }
   function clear() { if (!stage) return; clearTimeout(fadeT); clearTimeout(guardT); cancelAnimationFrame(raf); raf = 0; bodies = []; landed = true; stage.classList.remove('on', 'fading'); if (useGL()) DiceGL.rest(); }
   // fade the dice away, then clear them
   let fadeT = 0;
@@ -81024,7 +81057,7 @@ html.m-ui body.preview-readonly [data-m-view-input] { cursor: text !important; }
     const c = toScreen(f.p); if (opt.tray && trayAt) { const r = rectOf(opt.tray); c[0] += r.x - trayAt.x; c[1] += r.y - trayAt.y; } return { kind: b.kind, want: b.want, top: best.val, label: b.show(best.val), flat: +bz.toFixed(3), x: Math.round(c[0]), y: Math.round(c[1]), r: Math.round(b.sc), secs: +(b.frames.length / FPS).toFixed(2) }; }); }
   window.Dice3D = { throw: throwDice, clear, fade, redraw, busy: () => !landed, result, presets: Object.keys(PRESETS), max: MAX3D,
     // a picture of a set, for the picker: a d20 lying with the 20 up
-    thumb: key => { ensure(); if (!useGL()) return ''; const sh = shapes()[20], f = sh.faces.find(x => x.val === 20); let q = Q.fromTo(f.n, [0, 0, 1]); const u = Q.rot(q, f.up); q = Q.mul(Q.axis([0, 0, 1], -Math.PI / 2 - Math.atan2(u[1], u[0])), q); return DiceGL.thumb(key, { b: { kind: 20, shape: sh, show: x => String(x) }, q }); } };
+    thumb: key => { ensure(); return useGL() ? DiceGL.thumb(key, d20Pose()) : ''; }, warm, quality: () => QUAL[qual] };
 })();
 </script>
 <script>
@@ -82334,7 +82367,9 @@ create policy "rolls remove" on public.rolls for delete to anon using (true);`;
   wrap('previewCharacterSheet', () => { close(); apply(); });
   wrap('exitPreviewMode', () => apply());
   wrap('toggleThemePicker', () => themeRow());
-  wrap('enterApp', () => { if (S.open) render(); flushOutbox(); });
+  // the 3D dice are got ready a few seconds after a sheet opens, once it has gone quiet
+  let warmT = 0; const warmDice = () => { clearTimeout(warmT); warmT = setTimeout(() => { if (S.on && is3d() && typeof currentChar !== 'undefined' && currentChar && Dice3D.warm) Dice3D.warm(S.colour); }, 2500); };
+  wrap('enterApp', () => { if (S.open) render(); flushOutbox(); warmDice(); });
 
   function boot() { apply(); flushOutbox(); }
   // a different sheet (or none) is open: its own dice settings
@@ -110166,12 +110201,12 @@ vN=rot(uQ,aN);vT=rot(uQ,aT);vP=aP;vW=w;vU=aU;float k=1.0/f;gl_Position=vec4((s.x
   const VS_SH = VS_HEAD + `varying float vA;void main(){vec3 w=rot(uQ,aP)*uS+uO;float h=max(0.0,w.z);vec2 g=w.xy-vec2(${F(L[0] / L[2])},${F(L[1] / L[2])})*h;vec2 s=vec2(g.x,g.y*${F(CT)})+uF;
 vA=1.0/(1.0+max(0.0,uO.z-uS)/uS*0.55);gl_Position=vec4(s.x/uR.x*2.0-1.0,1.0-s.y/uR.y*2.0,0.0,1.0);}`;
   const FS_SH = `precision mediump float;varying float vA;uniform float uAl;void main(){gl_FragColor=vec4(0.0,0.0,0.0,vA*uAl);}`;
-  const FS = `precision highp float;varying vec3 vN,vP,vT,vW;varying vec3 vU;uniform sampler2D uTx;uniform vec4 uQ;uniform int uTy,uNF;uniform vec3 uA,uB,uC,uI;uniform vec3 uFN[20];
+  const FS = `precision highp float;varying vec3 vN,vP,vT,vW;varying vec3 vU;uniform sampler2D uTx,uNo;uniform vec4 uQ;uniform int uNF;uniform vec3 uA,uB,uC,uI;uniform vec3 uFN[20];
 uniform float uRo,uD,uTop,uGl,uAl,uSeed,uPx,uDim;uniform vec3 uCr;
 vec3 rot(vec4 q,vec3 p){vec3 t=2.0*cross(q.yzw,p);return p+q.x*t+cross(q.yzw,t);}
 vec3 inv(vec3 p){return rot(vec4(uQ.x,-uQ.yzw),p);}
 float h3(vec3 p){p=fract(p*vec3(.1031,.1030,.0973));p+=dot(p,p.yxz+33.33);return fract((p.x+p.y)*p.z);}
-float ns(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(mix(h3(i),h3(i+vec3(1,0,0)),f.x),mix(h3(i+vec3(0,1,0)),h3(i+vec3(1,1,0)),f.x),f.y),mix(mix(h3(i+vec3(0,0,1)),h3(i+vec3(1,0,1)),f.x),mix(h3(i+vec3(0,1,1)),h3(i+vec3(1,1,1)),f.x),f.y),f.z);}
+float ns(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);vec2 g=texture2D(uNo,(i.xy+vec2(37.0,17.0)*i.z+f.xy+.5)/256.0).yx;return mix(g.x,g.y,f.z);}
 float fb(vec3 p){float s=0.0,a=.5;for(int i=0;i<4;i++){s+=a*ns(p);p=p*2.03+17.1;a*=.5;}return s;}
 float bx(vec3 d,vec3 n,vec3 u,vec2 sz,float e){float k=dot(d,n);if(k<=0.0)return 0.0;vec3 r=cross(n,u);vec2 q=abs(vec2(dot(d,r),dot(d,u))/k)-sz;return (1.0-smoothstep(-e,e,q.x))*(1.0-smoothstep(-e,e,q.y));}
 // a small photo studio: a big soft light above, a cool strip to one side, a warm one opposite, a dark floor
@@ -110185,15 +110220,27 @@ if(vU.z>=0.0){vec4 t=texture2D(uTx,vU.xy);ink=t.r;cav=t.g;vec3 T=normalize(vT),B
 float dx=texture2D(uTx,vU.xy+vec2(e,0)).g-texture2D(uTx,vU.xy-vec2(e,0)).g,dy=texture2D(uTx,vU.xy+vec2(0,e)).g-texture2D(uTx,vU.xy-vec2(0,e)).g;
 N=normalize(N+(T*dx-B*dy)*2.6*uPx);}
 vec3 alb=uA;float ro=uRo,me=0.0;vec3 extra=vec3(0.0);float tr=0.0;
-if(uTy==0){vec3 q=P*1.5;float w=fb(q+2.2*vec3(fb(q+3.1),fb(q+9.7),fb(q+5.3)));float m=smoothstep(.40,.74,w);alb=mix(uA,uB,m*.92);float vn=1.0-smoothstep(0.0,.014,abs(w-.56));alb=mix(alb,uC,vn*.42);float gl=h3(floor(P*46.0));extra=uA*.05+uC*step(.985,gl)*.10*pow(max(0.0,dot(N,V)),2.0);}
-else if(uTy==1){me=1.0;extra=uA*.045;float s=fb(P*vec3(3.0,3.0,26.0));alb=mix(uB,uA,.45+.75*s);ro=uRo+.2*(s-.5)+.12*fb(P*5.0);if(edge>0.5){alb=mix(alb,uC,.35);ro*=.75;}}
-else if(uTy==3){vec3 q=P*1.25;float w=fb(q+1.7*vec3(fb(q*1.4+1.0),fb(q*1.4+7.0),fb(q*1.4+4.0)));float v1=1.0-smoothstep(0.0,.03,abs(w-.5)),v2=1.0-smoothstep(0.0,.012,abs(fb(q*2.6+11.0)-.52));alb=mix(uA,uB,smoothstep(.3,.75,fb(q*2.0+4.0)));alb=mix(alb,uC,clamp(v1*.62*smoothstep(.35,.6,fb(q+20.0))+v2*.22,0.0,1.0));}
-else if(uTy==4){vec3 I=inv(normalize(-V+N*.35));vec3 c=uA*.22;for(int i=0;i<3;i++){float z=.12+float(i)*.26;vec3 q=P+I*z;float n=fb(q*2.1+float(i)*4.0);c+=mix(uB,uC,smoothstep(.35,.7,fb(q*1.3+8.0)))*pow(n,4.6)*2.3;vec3 g=q*(15.0+float(i)*7.0),id=floor(g);float s=h3(id+float(i)*31.0);if(s>.955){float d=length(fract(g)-.5);c+=vec3(1.0,.95,.88)*smoothstep(.34,.0,d)*(s-.955)*52.0;}}alb=vec3(.004);extra=c;}
-else if(uTy==5){float g=fb(P*vec3(2.0,2.0,11.0)),s=fb(P*3.2+5.0);alb=mix(uA,uB,smoothstep(.45,.85,g)*.55+smoothstep(.55,.85,s)*.3);alb=mix(alb,uC,smoothstep(.75,.95,fb(P*9.0))*.3);ro+=.15*g;}
-if(uTy==2){vec3 o=vP,d=inv(refract(-V,normalize(vN),1.0/1.62)),ab=(vec3(1.02)-clamp(uA,0.0,1.0))*1.5;vec3 T=vec3(1.0),c=vec3(0.0);
+#if TY==0
+{vec3 q=P*1.5;float w=fb(q+2.2*vec3(fb(q+3.1),fb(q+9.7),fb(q+5.3)));float m=smoothstep(.40,.74,w);alb=mix(uA,uB,m*.92);float vn=1.0-smoothstep(0.0,.014,abs(w-.56));alb=mix(alb,uC,vn*.42);float gl=h3(floor(P*46.0));extra=uA*.05+uC*step(.985,gl)*.10*pow(max(0.0,dot(N,V)),2.0);}
+#endif
+#if TY==1
+{me=1.0;extra=uA*.045;float s=fb(P*vec3(3.0,3.0,26.0));alb=mix(uB,uA,.45+.75*s);ro=uRo+.2*(s-.5)+.12*fb(P*5.0);if(edge>0.5){alb=mix(alb,uC,.35);ro*=.75;}}
+#endif
+#if TY==3
+{vec3 q=P*1.25;float w=fb(q+1.7*vec3(fb(q*1.4+1.0),fb(q*1.4+7.0),fb(q*1.4+4.0)));float v1=1.0-smoothstep(0.0,.03,abs(w-.5)),v2=1.0-smoothstep(0.0,.012,abs(fb(q*2.6+11.0)-.52));alb=mix(uA,uB,smoothstep(.3,.75,fb(q*2.0+4.0)));alb=mix(alb,uC,clamp(v1*.62*smoothstep(.35,.6,fb(q+20.0))+v2*.22,0.0,1.0));}
+#endif
+#if TY==4
+{vec3 I=inv(normalize(-V+N*.35));vec3 c=uA*.22;for(int i=0;i<3;i++){float z=.12+float(i)*.26;vec3 q=P+I*z;float n=fb(q*2.1+float(i)*4.0);c+=mix(uB,uC,smoothstep(.35,.7,fb(q*1.3+8.0)))*pow(n,4.6)*2.3;vec3 g=q*(15.0+float(i)*7.0),id=floor(g);float s=h3(id+float(i)*31.0);if(s>.955){float d=length(fract(g)-.5);c+=vec3(1.0,.95,.88)*smoothstep(.34,.0,d)*(s-.955)*52.0;}}alb=vec3(.004);extra=c;}
+#endif
+#if TY==5
+{float g=fb(P*vec3(2.0,2.0,11.0)),s=fb(P*3.2+5.0);alb=mix(uA,uB,smoothstep(.45,.85,g)*.55+smoothstep(.55,.85,s)*.3);alb=mix(alb,uC,smoothstep(.75,.95,fb(P*9.0))*.3);ro+=.15*g;}
+#endif
+#if TY==2
+{vec3 o=vP,d=inv(refract(-V,normalize(vN),1.0/1.62)),ab=(vec3(1.02)-clamp(uA,0.0,1.0))*1.5;vec3 T=vec3(1.0),c=vec3(0.0);
 for(int b=0;b<3;b++){float tm=9.0;vec3 hn=vec3(0,0,1);for(int i=0;i<20;i++){if(i>=uNF)break;float k=dot(uFN[i],d);if(k>1e-4){float t=(uD-dot(uFN[i],o))/k;if(t<tm){tm=t;hn=uFN[i];}}}
 tm=max(tm,0.0);o+=d*tm;T*=exp(-ab*tm);float k=dot(hn,d);vec3 ou=refract(d,-hn,1.62);float R=.08+.92*pow(1.0-abs(k),4.0);if(dot(ou,ou)<.01)R=1.0;else c+=T*(1.0-R)*env(rot(uQ,ou),.12)*1.15;T*=R;d=reflect(d,hn);}
 c+=T*uA*.35;extra=c+uB*.22+uA*.05;alb=uA*.02;tr=1.0;}
+#endif
 // the engraving: filled with paint, or with metal leaf on the dark and starry sets
 vec3 inkC=uI;alb=mix(alb,inkC,ink);extra*=1.0-ink;me*=1.0-ink;ro=mix(ro,.42,ink);
 float ao=1.0-.55*cav*(1.0-ink)-.22*ink;
@@ -110207,32 +110254,51 @@ col=mix(col,vec3(dot(col,vec3(.3,.6,.1)))*.5,uDim*.75);
 col=(col*(2.51*col+.03))/(col*(2.43*col+.59)+.14);col=pow(clamp(col,0.0,1.0),vec3(1.0/2.2));float A=uAl*(1.0-uDim*.5);gl_FragColor=vec4(col*A,A);}`;
   const VS_Q = `attribute vec2 aQ;varying vec2 vQ;void main(){vQ=aQ*.5+.5;gl_Position=vec4(aQ,0.0,1.0);}`;
   const FS_BL = `precision mediump float;varying vec2 vQ;uniform sampler2D uTx;uniform vec2 uDr;uniform float uAl;void main(){float a=texture2D(uTx,vQ).a*.19;a+=(texture2D(uTx,vQ+uDr).a+texture2D(uTx,vQ-uDr).a)*.165;a+=(texture2D(uTx,vQ+uDr*2.0).a+texture2D(uTx,vQ-uDr*2.0).a)*.12;a+=(texture2D(uTx,vQ+uDr*3.0).a+texture2D(uTx,vQ-uDr*3.0).a)*.075;a+=(texture2D(uTx,vQ+uDr*4.0).a+texture2D(uTx,vQ-uDr*4.0).a)*.045;gl_FragColor=vec4(0.0,0.0,0.0,a*uAl);}`;
+  const FS_CP = `precision mediump float;varying vec2 vQ;uniform sampler2D uTx;uniform float uAl;void main(){gl_FragColor=vec4(0.0,0.0,0.0,texture2D(uTx,vQ).a*uAl);}`;
   // sparks and rings of light
   const VS_PT = `attribute vec4 aS;attribute vec4 aK;uniform vec2 uR;varying vec4 vK;varying float vT;void main(){vK=aK;vT=aS.w;gl_Position=vec4(aS.x/uR.x*2.0-1.0,1.0-aS.y/uR.y*2.0,0.0,1.0);gl_PointSize=aS.z;}`;
   const FS_PT = `precision mediump float;varying vec4 vK;varying float vT;void main(){vec2 p=gl_PointCoord*2.0-1.0;float d=length(p);float a=vT<.5?exp(-d*d*5.0)-.0067:(vT<1.5?smoothstep(.78,.93,d)*(1.0-smoothstep(.93,1.0,d)):pow(max(0.0,1.0-d),1.6));a=max(a,0.0)*vK.a;gl_FragColor=vec4(vK.rgb*a,a*.55);}`;
 
   let cv = null, gl = null, state = 0, P = {}, quad = null, ptB = null, fbo = null, meshes = {}, atlases = {}, thumbs = {}, maxPt = 64;
-  function prog(vs, fs) {
-    const mk = (t, s) => { const h = gl.createShader(t); gl.shaderSource(h, s); gl.compileShader(h); if (!gl.getShaderParameter(h, gl.COMPILE_STATUS) && !gl.isContextLost()) throw new Error('shader: ' + gl.getShaderInfoLog(h)); return h; };
-    const p = gl.createProgram(); gl.attachShader(p, mk(gl.VERTEX_SHADER, vs)); gl.attachShader(p, mk(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(p);
-    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error('link: ' + gl.getProgramInfoLog(p));
-    const o = { p, u: {}, a: {} }; const nu = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); for (let i = 0; i < nu; i++) { const n = gl.getActiveUniform(p, i).name; o.u[n.replace('[0]', '')] = gl.getUniformLocation(p, n); }
-    const na = gl.getProgramParameter(p, gl.ACTIVE_ATTRIBUTES); for (let i = 0; i < na; i++) { const n = gl.getActiveAttrib(p, i).name; o.a[n] = gl.getAttribLocation(p, n); }
-    return o;
+  let noise = null, par = null;
+  function start(vs, fs) {
+    const mk = (t, x) => { const h = gl.createShader(t); gl.shaderSource(h, x); gl.compileShader(h); return h; }, p = gl.createProgram(), a = mk(gl.VERTEX_SHADER, vs), b = mk(gl.FRAGMENT_SHADER, fs);
+    gl.attachShader(p, a); gl.attachShader(p, b); gl.linkProgram(p); return { p, a, b, ready: false };
   }
+  function finish(o) {
+    if (o.ready) return o; const p = o.p;
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS) && !gl.isContextLost()) throw new Error('shader: ' + (gl.getShaderInfoLog(o.a) || '') + (gl.getShaderInfoLog(o.b) || '') + (gl.getProgramInfoLog(p) || ''));
+    o.u = {}; o.at = {}; const nu = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); for (let i = 0; i < nu; i++) { const n = gl.getActiveUniform(p, i).name; o.u[n.replace('[0]', '')] = gl.getUniformLocation(p, n); }
+    const na = gl.getProgramParameter(p, gl.ACTIVE_ATTRIBUTES); for (let i = 0; i < na; i++) { const n = gl.getActiveAttrib(p, i).name; o.at[n] = gl.getAttribLocation(p, n); }
+    gl.deleteShader(o.a); gl.deleteShader(o.b); o.ready = true; return o;
+  }
+  const die = t => P['die' + t] || (P['die' + t] = start(VS, '#define TY ' + t + '\n' + FS));
   function init(canvas) {
     if (state) return state > 0;
     state = -1;
     try {
-      cv = canvas; gl = cv.getContext('webgl', { alpha: true, premultipliedAlpha: true, antialias: true, depth: true, powerPreference: 'default' });
+      cv = canvas; gl = cv.getContext('webgl', { alpha: true, premultipliedAlpha: true, antialias: true, depth: true, powerPreference: 'high-performance' });
       if (!gl) return false;
       if ((gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER, gl.HIGH_FLOAT) || {}).precision < 20) return false;
-      P.die = prog(VS, FS); P.sh = prog(VS_SH, FS_SH); P.bl = prog(VS_Q, FS_BL); P.pt = prog(VS_PT, FS_PT);
+      par = gl.getExtension('KHR_parallel_shader_compile');
+      P.sh = start(VS_SH, FS_SH); P.bl = start(VS_Q, FS_BL); P.cp = start(VS_Q, FS_CP); P.pt = start(VS_PT, FS_PT);
       quad = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, quad); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
       ptB = gl.createBuffer(); maxPt = gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)[1];
+      // the grain of the materials: random dots, the red ones a copy of the green a step further on (gives a third dimension)
+      { const n = 256, g = new Uint8Array(n * n), d = new Uint8Array(n * n * 4); let x = 1234567; for (let i = 0; i < g.length; i++) { x = Math.imul(x ^ x >>> 15, 2246822519) + 0x9e3779b9 | 0; g[i] = (x ^ x >>> 13) >>> 8 & 255; }
+        for (let y = 0; y < n; y++) for (let k = 0; k < n; k++) { const i = (y * n + k) * 4; d[i + 1] = g[y * n + k]; d[i] = g[((y + 17) % n) * n + (k + 37) % n]; d[i + 3] = 255; }
+        noise = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, noise); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, n, n, 0, gl.RGBA, gl.UNSIGNED_BYTE, d); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); }
       cv.addEventListener('webglcontextlost', e => { e.preventDefault(); state = -1; window.DiceGL.onLost?.(); });
       state = 1; return true;
     } catch (e) { console.warn('[dice 3d] the graphics chip version is not available here', e); gl = null; return false; }
+  }
+  // get everything a throw needs ready ahead of time, a little at a time: programs, then shapes and numbers, one die per step
+  function warm(set, bs, idle, d20) {
+    if (state < 1) return; spare = d20; const need = [P.sh, P.bl, P.cp, P.pt, die(set.t)], t0 = performance.now(), jobs = bs.map(b => () => { mesh(b.shape); atlas(b); });
+    jobs.push(() => thumb(set.key.startsWith('sheet') ? 'sheet' : set.key, null));
+    const step = () => { if (state < 1 || !jobs.length) return; if (window.Dice3D && Dice3D.busy()) return void setTimeout(step, 1500); try { jobs.shift()(); } catch (e) { return; } idle(step); };
+    const wait = () => { if (state < 1) return; const ok = par ? need.every(o => o.ready || gl.getProgramParameter(o.p, par.COMPLETION_STATUS_KHR)) : performance.now() - t0 > 1500; if (!ok && performance.now() - t0 < 8000) return void setTimeout(wait, 100); idle(step); };
+    wait();
   }
 
   // ── shapes: a rounded solid is a smaller one with a ball rolled round it ──
@@ -110259,6 +110325,7 @@ col=(col*(2.51*col+.03))/(col*(2.43*col+.59)+.14);col=pow(clamp(col,0.0,1.0),vec
       ns.forEach((a, q) => { const b = ns[(q + 1) % ns.length], g = (i, j) => norm(add(add(mul(ax, (N - i - j) / N), mul(a, i / N)), mul(b, j / N)));
         for (let i = 0; i < N; i++) for (let j = 0; j < N - i; j++) { const T = [[i, j], [i + 1, j], [i, j + 1]]; if (i + j < N - 1) T.push([i + 1, j], [i + 1, j + 1], [i, j + 1]); T.forEach(([x, y]) => { const n = g(x, y); put(at(vi, n), n, z, none); }); } });
     });
+    for (let i = 0; i < out.length; i += 36) { const v = k => [out[i + k], out[i + k + 1], out[i + k + 2]], a = v(0), c = cross(sub(v(12), a), sub(v(24), a)), n = add(add(v(3), v(15)), v(27)); if (dot(c, n) < 0) for (let k = 12; k < 24; k++) { const t = out[i + k]; out[i + k] = out[i + k + 12]; out[i + k + 12] = t; } }
     const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(out), gl.STATIC_DRAW);
     const fn = new Float32Array(60); sh.faces.forEach((f, i) => fn.set(f.n, i * 3));
     return (meshes[sh.kind] = { buf, n: out.length / 12, D, fn, nf: sh.faces.length });
@@ -110283,13 +110350,14 @@ col=(col*(2.51*col+.03))/(col*(2.43*col+.59)+.14);col=pow(clamp(col,0.0,1.0),vec
         else { const txt = b.show(f.val); word(txt, f.c, f.up, f.inr * px * TXT[b.kind] * (txt.length > 1 ? .8 : 1)); }
       });
     };
-    const a = mk(), s = mk(), g = a.getContext('2d'), h = s.getContext('2d', { willReadFrequently: true });
-    paint(g, '#fff'); // softened copy without relying on canvas blur (Safari has none): many small shifted copies
-    h.globalAlpha = .06; for (let i = 0; i < 28; i++) { const t = i * 2.39996, q = 4.6 * Math.sqrt((i + .5) / 28); h.drawImage(a, Math.cos(t) * q, Math.sin(t) * q); } h.globalAlpha = 1;
-    const d1 = a.getContext('2d').getImageData(0, 0, C, C).data, im = h.getImageData(0, 0, C, C), d2 = im.data; for (let i = 0; i < d2.length; i += 4) { const g2 = Math.min(255, d2[i + 3] * 1.25); d2[i] = d1[i + 3]; d2[i + 1] = g2; d2[i + 2] = 0; d2[i + 3] = 255; }
+    const a = mk(), im = mk(), s = document.createElement('canvas'), g = a.getContext('2d'), h = s.getContext('2d'), o = im.getContext('2d'); s.width = s.height = C / 2;
+    paint(g, '#fff'); // softened copy without relying on canvas blur (Safari has none): many small shifted copies, at half size
+    h.globalAlpha = .06; for (let i = 0; i < 28; i++) { const t = i * 2.39996, q = 2.3 * Math.sqrt((i + .5) / 28); h.drawImage(a, Math.cos(t) * q, Math.sin(t) * q, C / 2, C / 2); } h.globalAlpha = 1;
+    const tint = (k, col, w) => { k.setTransform(1, 0, 0, 1, 0, 0); k.globalCompositeOperation = 'source-in'; k.fillStyle = col; k.fillRect(0, 0, w, w); }; tint(g, '#f00', C); tint(h, '#0f0', C / 2);
+    o.fillStyle = '#000'; o.fillRect(0, 0, C, C); o.globalCompositeOperation = 'lighter'; o.drawImage(a, 0, 0); o.drawImage(s, 0, 0, C, C); o.globalAlpha = .25; o.drawImage(s, 0, 0, C, C);
     const tx = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tx); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, im); gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    const an = gl.getExtension('EXT_texture_filter_anisotropic'); if (an) gl.texParameterf(gl.TEXTURE_2D, an.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(an.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
+    const an = gl.getExtension('EXT_texture_filter_anisotropic'); if (an) gl.texParameterf(gl.TEXTURE_2D, an.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(4, gl.getParameter(an.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
     return (atlases[key] = tx);
   }
   // the numbers are drawn in the sheet's font: once it has arrived, draw them again in it
@@ -110303,39 +110371,44 @@ col=(col*(2.51*col+.03))/(col*(2.43*col+.59)+.14);col=pow(clamp(col,0.0,1.0),vec
     return { t, f, rb, w, h, free() { gl.deleteTexture(t); gl.deleteFramebuffer(f); if (rb) gl.deleteRenderbuffer(rb); } };
   }
   const off = () => { for (let i = 0; i < 8; i++) gl.disableVertexAttribArray(i); };
-  function bindMesh(p, m) { gl.bindBuffer(gl.ARRAY_BUFFER, m.buf); [['aP', 0], ['aN', 12], ['aT', 24], ['aU', 36]].forEach(([n, o]) => { const a = p.a[n]; if (a === undefined || a < 0) return; gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 3, gl.FLOAT, false, 48, o); }); }
+  function bindMesh(p, m) { gl.bindBuffer(gl.ARRAY_BUFFER, m.buf); [['aP', 0], ['aN', 12], ['aT', 24], ['aU', 36]].forEach(([n, o]) => { const a = p.at[n]; if (a === undefined || a < 0) return; gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 3, gl.FLOAT, false, 48, o); }); }
   const place = (p, d, s) => { gl.uniform4f(p.u.uQ, d.q[0], d.q[1], d.q[2], d.q[3]); gl.uniform3f(p.u.uO, d.o[0], d.o[1], d.o[2]); gl.uniform1f(p.u.uS, d.sc); if (p.u.uM) gl.uniform1f(p.u.uM, 1 + Math.max(0, d.o[2] - d.sc) / 1700); gl.uniform2f(p.u.uR, s.w, s.h); gl.uniform2f(p.u.uF, s.off[0], s.off[1]); };
-  function full(p, tx, dx, dy, al) { gl.useProgram(p.p); off(); gl.bindBuffer(gl.ARRAY_BUFFER, quad); gl.enableVertexAttribArray(p.a.aQ); gl.vertexAttribPointer(p.a.aQ, 2, gl.FLOAT, false, 0, 0); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tx); gl.uniform1i(p.u.uTx, 0); gl.uniform2f(p.u.uDr, dx, dy); gl.uniform1f(p.u.uAl, al); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); }
+  function full(p, tx, dx, dy, al) { gl.useProgram(p.p); off(); gl.bindBuffer(gl.ARRAY_BUFFER, quad); gl.enableVertexAttribArray(p.at.aQ); gl.vertexAttribPointer(p.at.aQ, 2, gl.FLOAT, false, 0, 0); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tx); gl.uniform1i(p.u.uTx, 0); if (p.u.uDr) gl.uniform2f(p.u.uDr, dx, dy); gl.uniform1f(p.u.uAl, al); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); }
   // scene: { w, h, dpr, off, set, dice: [{ b, q, o, sc, seed, dim, top, glow, crit }], fx: [x, y, size, type, r, g, b, a], shadow }
   function paintDice(s) {
-    const p = P.die, m = s.set; gl.useProgram(p.p); off(); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    gl.uniform1i(p.u.uTx, 0); gl.uniform1i(p.u.uTy, m.t); gl.uniform3fv(p.u.uA, m.a); gl.uniform3fv(p.u.uB, m.b); gl.uniform3fv(p.u.uC, m.c); gl.uniform3fv(p.u.uI, m.ink); gl.uniform1f(p.u.uRo, m.r); gl.uniform1f(p.u.uAl, 1); gl.uniform1f(p.u.uPx, 1);
+    const m = s.set, p = finish(die(m.t)); gl.useProgram(p.p); off(); gl.enable(gl.CULL_FACE); gl.frontFace(gl.CW); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.uniform1i(p.u.uTx, 0); if (p.u.uNo) { gl.uniform1i(p.u.uNo, 1); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, noise); } gl.uniform3fv(p.u.uA, m.a); gl.uniform3fv(p.u.uB, m.b); gl.uniform3fv(p.u.uC, m.c); gl.uniform3fv(p.u.uI, m.ink); gl.uniform1f(p.u.uRo, m.r); gl.uniform1f(p.u.uAl, 1); gl.uniform1f(p.u.uPx, 1);
     s.dice.forEach(d => {
       const me = mesh(d.b.shape); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, atlas(d.b)); bindMesh(p, me); place(p, d, s);
       gl.uniform3fv(p.u.uFN, me.fn); gl.uniform1i(p.u.uNF, me.nf); gl.uniform1f(p.u.uD, me.D); gl.uniform1f(p.u.uSeed, d.seed || 0); gl.uniform1f(p.u.uTop, d.top ?? -1); gl.uniform1f(p.u.uGl, d.glow || 0); gl.uniform1f(p.u.uDim, d.dim || 0); gl.uniform3fv(p.u.uCr, d.crit || [0, 0, 0]);
       gl.drawArrays(gl.TRIANGLES, 0, me.n);
     });
+    gl.disable(gl.CULL_FACE);
   }
   function draw(s) {
     const pw = Math.round(s.w * s.dpr), ph = Math.round(s.h * s.dpr); if (cv.width !== pw || cv.height !== ph) { cv.width = pw; cv.height = ph; }
-    // shadows, at a third of the size: a close one under each die and a wide soft one round it
-    const sw = Math.max(1, Math.ceil(s.w / 2)), hh = Math.max(1, Math.ceil(s.h / 2)); if (!fbo || fbo[0].w !== sw || fbo[0].h !== hh) { if (fbo) fbo.forEach(f => f.free()); fbo = [target(sw, hh), target(sw, hh)]; }
-    gl.disable(gl.DEPTH_TEST); gl.viewport(0, 0, sw, hh); gl.bindFramebuffer(gl.FRAMEBUFFER, fbo[0].f); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); gl.disable(gl.BLEND);
-    const p = P.sh; gl.useProgram(p.p); off(); gl.uniform1f(p.u.uAl, 1); s.dice.forEach(d => { const me = mesh(d.b.shape); bindMesh(p, me); place(p, d, s); gl.uniform1f(p.u.uAl, 1 - (d.dim || 0) * .5); gl.drawArrays(gl.TRIANGLES, 0, me.n); });
-    const blur = r => { gl.disable(gl.BLEND); gl.viewport(0, 0, sw, hh); gl.bindFramebuffer(gl.FRAMEBUFFER, fbo[1].f); full(P.bl, fbo[0].t, r / sw, 0, 1); gl.bindFramebuffer(gl.FRAMEBUFFER, fbo[0].f); full(P.bl, fbo[1].t, 0, r / hh, 1); };
-    const lay = a => { gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, pw, ph); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); full(P.bl, fbo[0].t, 0, 0, a); };
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, pw, ph); gl.clearColor(0, 0, 0, 0); gl.clearDepth(1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    const u = Math.max(.5, (s.dice[0]?.sc || 40) / 46); blur(1.1 * u); lay(.5); blur(2.6 * u); blur(3.4 * u); lay(.55);
+    [P.sh, P.bl, P.cp, P.pt].forEach(finish);
+    // shadows, at a third of the size and only where there are dice: a close one under each die and a wide soft one round it
+    const K = 3, sw = Math.max(1, Math.ceil(s.w / K)), hh = Math.max(1, Math.ceil(s.h / K)); if (!fbo || fbo[0].w !== sw || fbo[0].h !== hh) { if (fbo) fbo.forEach(f => f.free()); fbo = [target(sw, hh), target(sw, hh)]; }
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; s.dice.forEach(d => { const z = Math.max(0, d.o[2] - d.sc), R = d.sc * 1.75 + 4, x = d.o[0] + s.off[0], y = d.o[1] * CT + s.off[1]; x0 = Math.min(x0, x - R); x1 = Math.max(x1, x + R + d.o[2] * .45); y0 = Math.min(y0, y - R); y1 = Math.max(y1, y + R + d.o[2] * .55); });
+    const cut = k => { const l = Math.max(0, Math.floor(x0 * k)), b = Math.max(0, Math.floor((s.h - y1) * k)); gl.scissor(l, b, Math.max(0, Math.ceil(x1 * k) - l), Math.max(0, Math.ceil((s.h - y0) * k) - b)); };
+    gl.disable(gl.SCISSOR_TEST); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, pw, ph); gl.clearColor(0, 0, 0, 0); gl.clearDepth(1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.disable(gl.DEPTH_TEST); gl.enable(gl.SCISSOR_TEST); cut(sw / s.w); gl.viewport(0, 0, sw, hh); gl.bindFramebuffer(gl.FRAMEBUFFER, fbo[0].f); gl.clear(gl.COLOR_BUFFER_BIT); gl.disable(gl.BLEND);
+    const p = P.sh; gl.useProgram(p.p); off(); s.dice.forEach(d => { const me = mesh(d.b.shape); bindMesh(p, me); place(p, d, s); gl.uniform1f(p.u.uAl, 1 - (d.dim || 0) * .5); gl.drawArrays(gl.TRIANGLES, 0, me.n); });
+    const blur = r => { cut(sw / s.w); gl.disable(gl.BLEND); gl.viewport(0, 0, sw, hh); gl.bindFramebuffer(gl.FRAMEBUFFER, fbo[1].f); full(P.bl, fbo[0].t, r / sw, 0, 1); gl.bindFramebuffer(gl.FRAMEBUFFER, fbo[0].f); full(P.bl, fbo[1].t, 0, r / hh, 1); };
+    const lay = a => { cut(pw / s.w); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, pw, ph); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); full(P.cp, fbo[0].t, 0, 0, a); };
+    const u = Math.max(.5, (s.dice[0]?.sc || 40) / 46); blur(.75 * u); lay(.5); blur(2.85 * u); lay(.55); gl.disable(gl.SCISSOR_TEST);
     if (s.fx && s.fx.under.length) paintFx(s, s.fx.under); paintDice(s); if (s.fx && s.fx.over.length) paintFx(s, s.fx.over);
   }
   function paintFx(s, list) {
     const p = P.pt; gl.useProgram(p.p); off(); gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.bindBuffer(gl.ARRAY_BUFFER, ptB);
     const a = new Float32Array(list.length * 8); list.forEach((f, i) => a.set([f[0] + s.off[0], f[1] + s.off[1], Math.min(maxPt, f[2] * s.dpr), f[3], f[4], f[5], f[6], f[7]], i * 8)); gl.bufferData(gl.ARRAY_BUFFER, a, gl.DYNAMIC_DRAW);
-    gl.enableVertexAttribArray(p.a.aS); gl.vertexAttribPointer(p.a.aS, 4, gl.FLOAT, false, 32, 0); gl.enableVertexAttribArray(p.a.aK); gl.vertexAttribPointer(p.a.aK, 4, gl.FLOAT, false, 32, 16); gl.uniform2f(p.u.uR, s.w, s.h); gl.drawArrays(gl.POINTS, 0, list.length);
+    gl.enableVertexAttribArray(p.at.aS); gl.vertexAttribPointer(p.at.aS, 4, gl.FLOAT, false, 32, 0); gl.enableVertexAttribArray(p.at.aK); gl.vertexAttribPointer(p.at.aK, 4, gl.FLOAT, false, 32, 16); gl.uniform2f(p.u.uR, s.w, s.h); gl.drawArrays(gl.POINTS, 0, list.length);
   }
   // a small picture of a d20 in a set, for the picker
+  let spare = null;
   function thumb(key, die) {
-    if (state < 1) return ''; const set = setOf(key), id = set.key; if (thumbs[id]) return thumbs[id];
+    if (state < 1) return ''; const set = setOf(key), id = set.key; if (thumbs[id]) return thumbs[id]; if (!die) die = spare; if (!die) return ''; spare = die;
     try {
       const Z = 80, K = 3, px = Z * K, T = target(px, px, true); gl.viewport(0, 0, px, px); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       paintDice({ w: Z, h: Z, off: [Z / 2, Z / 2], set, dpr: 1, dice: [Object.assign({ o: [0, 0, 0], sc: Z * .47, seed: .37 }, die)] });
@@ -110347,7 +110420,7 @@ col=(col*(2.51*col+.03))/(col*(2.43*col+.59)+.14);col=pow(clamp(col,0.0,1.0),vec
   }
   // free the big picture buffers while no dice are out
   function rest() { if (state < 1) return; if (fbo) { fbo.forEach(f => f.free()); fbo = null; } cv.width = cv.height = 1; }
-  window.DiceGL = { init, ok: () => state > 0, draw, thumb, rest, sets: SETS, setOf, round: ROUND };
+  window.DiceGL = { init, warm, ok: () => state > 0, draw, thumb, rest, sets: SETS, setOf, round: ROUND };
 })();
 </script>
 <script>// ═══════════════════════════════════════════════════════════════════════
