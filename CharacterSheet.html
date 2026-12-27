@@ -80624,7 +80624,14 @@ html.m-ui body.preview-readonly [data-m-view-input] { cursor: text !important; }
   const shapes = () => SHAPES || (SHAPES = { 4: build(4), 6: build(6), 8: build(8), 10: build(10), 12: build(12), 20: build(20) });
   const TEXT_SCALE = { 4: 0.62, 6: 1.0, 8: 1.05, 10: 0.95, 12: 1.15, 20: 1.25 };
   const SCALE = { 4: 1.12, 6: 0.86, 8: 1, 10: 1, 12: 1, 20: 1 };
-  const MAX3D = 40;
+  // How many dice to show is decided for this device: enough room to read them, and a throw that starts promptly.
+  // perDie is how long this device takes to work out one die (timed quietly after the sheet opens and on every throw).
+  const LIMIT_TOP = 150, LIMIT_LOW = 20, READY_MS = 260; let perDie = 0, slowCap = LIMIT_TOP;
+  function roomFor(w, h, tray, size) { const least = (tray ? 13 : w < 600 ? 17 : 22) * Math.min(1.15, Math.max(.9, size || 1)), S = Object.values(SCALE), one = S.reduce((a, x) => a + 4 * x * x, 0) / S.length; return Math.floor(Math.max(0, w) * Math.max(0, h) * .45 / (one * least * least)); }
+  function limitFor(w, h, tray, size) {
+    const touch = matchMedia('(pointer: coarse)').matches, speed = perDie ? READY_MS / perDie : touch ? 40 : 80;
+    return Math.max(LIMIT_LOW, Math.min(LIMIT_TOP, slowCap, Math.floor(speed), roomFor(w, h, tray, size)));
+  }
 
   // ── camera: looking down at the table, tipped a little towards the viewer ──
   const TILT = 15 * Math.PI / 180, CT = Math.cos(TILT), ST = Math.sin(TILT), VIEW = [0, ST, CT];
@@ -80636,6 +80643,7 @@ html.m-ui body.preview-readonly [data-m-view-input] { cursor: text !important; }
   const G = 5200, REST = 0.32, MU = 0.45, HZ = 240, DT = 1 / HZ, FPS = HZ / 4;
   const CONTACT = 0.92;   // how close two dice may come while rolling, as a share of their sizes (they knock as spheres)
   const CONTACT_END = 1.0; // once they stop, no two dice overlap at all
+  const NONE = [];
   function simulate(list, S, B, tray) {
     const side = Math.floor(Math.random() * 4), W = B.x1 - B.x0;
     const dice = list.map((b, i) => {
@@ -80650,7 +80658,7 @@ html.m-ui body.preview-readonly [data-m-view-input] { cursor: text !important; }
       const dir = V.norm([target[0] - p[0], target[1] - p[1], 0]);
       const speed = tray ? rand(300, 560) * Math.min(1.1, Math.max(0.6, W / 300)) : rand(1000, 1600) * Math.min(1.25, Math.max(0.7, Math.min(innerWidth, innerHeight) / 700));
       return { b, sc, R, m: 1, I: 0.4 * R * R, p, v: [dir[0] * speed, dir[1] * speed, rand(-150, 250)], q: Q.axis(randAxis(), rand(0, 6.3)),
-        w: V.mul(randAxis(), rand(14, 26)), start: i * rand(0.03, 0.07), asleep: false, still: 0, inside: !!tray, frames: [], rd: sc * b.shape.rd, ci: sc * b.shape.ci, hits: [], lastHit: -1, ease: null };
+        w: V.mul(randAxis(), rand(14, 26)), start: i * rand(0.03, 0.07) * Math.min(1, 26 / list.length), asleep: false, still: 0, inside: !!tray, frames: [], rd: sc * b.shape.rd, ci: sc * b.shape.ci, hits: [], lastHit: -1, ease: null };
     });
     const T = 3.4, steps = Math.round(T * HZ);
     for (let s = 0; s <= steps; s++) {
@@ -80661,8 +80669,9 @@ html.m-ui body.preview-readonly [data-m-view-input] { cursor: text !important; }
         const wl = V.len(d.w); if (wl > 1e-6) d.q = Q.mul(Q.axis(d.w, wl * DT), d.q);
         const L = Math.hypot(...d.q); d.q = d.q.map(x => x / L);
         // the corners are rounded: each is a small ball, touching the table at its lowest point
-        const corners = d.b.shape.v.map(v => { const r = V.mul(Q.rot(d.q, v), d.ci); r[2] -= d.rd; return r; });
-        let minZ = Infinity, touching = 0; corners.forEach(r => { const z = d.p[2] + r[2]; if (z < minZ) minZ = z; });
+        const high = d.p[2] - d.R > 1;   // in the air: nothing to touch
+        const corners = high ? NONE : d.b.shape.v.map(v => { const r = V.mul(Q.rot(d.q, v), d.ci); r[2] -= d.rd; return r; });
+        let minZ = high ? 1 : Infinity, touching = 0; corners.forEach(r => { const z = d.p[2] + r[2]; if (z < minZ) minZ = z; });
         for (let it = 0; it < 2; it++) corners.forEach(r => {
           if (d.p[2] + r[2] > 0.6) return;
           touching++;
@@ -80705,7 +80714,8 @@ html.m-ui body.preview-readonly [data-m-view-input] { cursor: text !important; }
       });
       // dice knock each other (as spheres)
       for (let i = 0; i < dice.length; i++) for (let k = i + 1; k < dice.length; k++) {
-        const a = dice[i], c = dice[k]; if (t < a.start || t < c.start) continue;
+        const a = dice[i], c = dice[k]; if (t < a.start || t < c.start || (a.asleep && c.asleep)) continue;
+        { const m = (a.R + c.R) * CONTACT, x = c.p[0] - a.p[0], y = c.p[1] - a.p[1]; if (x > m || x < -m || y > m || y < -m) continue; }
         const dvec = V.sub(c.p, a.p), dist = V.len(dvec), min = (a.R + c.R) * CONTACT; if (dist >= min || dist < 1e-3) continue;
         const n = V.mul([dvec[0], dvec[1], 0], 1 / Math.max(1e-3, Math.hypot(dvec[0], dvec[1]))), push = (min - dist) / 2;
         if (!a.asleep) a.p = V.sub(a.p, V.mul(n, c.asleep ? push * 2 : push)); if (!c.asleep) c.p = V.add(c.p, V.mul(n, a.asleep ? push * 2 : push));
@@ -80736,12 +80746,13 @@ html.m-ui body.preview-readonly [data-m-view-input] { cursor: text !important; }
   // dice that came to rest overlapping are slid apart over their last few frames (kept inside the walls)
   function separate(dice, B) {
     const end = dice.map(d => d.p.slice());
-    for (let it = 0; it < 200; it++) {
+    for (let it = 0; it < 500; it++) {
       let moved = false;
       for (let i = 0; i < dice.length; i++) for (let k = i + 1; k < dice.length; k++) {
         const a = end[i], c = end[k], dx = c[0] - a[0], dy = c[1] - a[1], dist = Math.hypot(dx, dy), min = (dice[i].R + dice[k].R) * CONTACT_END;
         if (dist >= min) continue;
-        const ux = dist > 1e-3 ? dx / dist : Math.cos(i + k), uy = dist > 1e-3 ? dy / dist : Math.sin(i + k), push = (min - dist) / 2 + 0.5;
+        // a little sideways too when they are stubborn, so a row squeezed along a wall can spread out
+        const tw = it > 30 ? .35 * ((i + k) % 2 ? 1 : -1) : 0, ex = dist > 1e-3 ? dx / dist : Math.cos(i + k), ey = dist > 1e-3 ? dy / dist : Math.sin(i + k), ux = ex - ey * tw, uy = ey + ex * tw, push = (min - dist) / 2 + 0.5;
         a[0] -= ux * push; a[1] -= uy * push; c[0] += ux * push; c[1] += uy * push; moved = true;
       }
       end.forEach(p => { p[0] = Math.min(B.x1, Math.max(B.x0, p[0])); p[1] = Math.min(B.y1, Math.max(B.y0, p[1])); });
@@ -80838,6 +80849,7 @@ html.m-ui body.preview-readonly [data-m-view-input] { cursor: text !important; }
     const g = now - lastT; lastT = now; if (qLock || landed || g > 250 || g <= 0) return;
     gaps.push(g); if (gaps.length < 14) return;
     const m = gaps.slice(4).sort((a, b) => a - b)[5]; gaps = [];
+    if (m > 45 && qual === QUAL.length - 1 && bodies.length > LIMIT_LOW) slowCap = Math.max(LIMIT_LOW, Math.min(slowCap, Math.round(bodies.length * .75)));
     if (before) { if (m > before * .88) { qual--; qLock = true; } before = 0; }
     else if (m > 23 && qual < QUAL.length - 1) { before = m; qual++; }
   }
@@ -80989,7 +81001,8 @@ html.m-ui body.preview-readonly [data-m-view-input] { cursor: text !important; }
       if (d.die === 100) { const v = d.v % 100, tens = Math.floor(v / 10), units = v % 10; list.push({ kind: 10, want: tens === 0 ? 10 : tens, show: x => String((x % 10) * 10).padStart(2, '0'), kept: d.kept, crit: d.crit }, { kind: 10, want: units === 0 ? 10 : units, show: x => String(x % 10), kept: d.kept, crit: d.crit }); }
       else if (sh[d.die]) list.push({ kind: d.die, want: d.v, show: d.die === 10 ? x => String(x % 10) : x => String(x), kept: d.kept, crit: d.crit });
     });
-    const shown = list.slice(0, o.max || MAX3D), n = shown.length;
+    const cap = o.max || (opt.tray ? (r => limitFor(r.width - 6, (r.height - 6) / CT, true, 1))(opt.tray.getBoundingClientRect()) : limitFor(W - ((o.bounds && o.bounds.left) || 0) - ((o.bounds && o.bounds.right) || 0), (H - ((o.bounds && o.bounds.top) || 200) - ((o.bounds && o.bounds.bottom) || 8)) / CT, false, o.size));
+    const shown = list.slice(0, cap), n = shown.length; try { o.onCount && o.onCount(list.length - n); } catch (e) {}
     if (!n) { landed = true; bodies = []; stage.classList.remove('on'); setTimeout(() => o.onLanded && o.onLanded(), 0); return 0; }
     shown.forEach(b => { b.shape = sh[b.kind]; });
     let B, S;
@@ -81008,7 +81021,7 @@ html.m-ui body.preview-readonly [data-m-view-input] { cursor: text !important; }
       const S2 = fitSize(S, shown, W - right - left, (H - bottom - top) / CT, 14);
       if (S2 < S) { S = S2; const p2 = S * 1.15; B = { x0: left + p2, x1: W - right - p2, y0: (top + p2) / CT, y1: (H - p2 - bottom) / CT }; }
     }
-    const sim = simulate(shown, S, B, !!opt.tray);
+    const simT = performance.now(), sim = simulate(shown, S, B, !!opt.tray); if (n >= 10) learn((performance.now() - simT) / n);
     bodies = sim.map(d => {
       const b = d.b, s = b.shape, last = d.frames[d.frames.length - 1] || { q: d.q };
       let fix = [1, 0, 0, 0];
@@ -81036,9 +81049,13 @@ html.m-ui body.preview-readonly [data-m-view-input] { cursor: text !important; }
     guardT = setTimeout(() => { if (!landed) { console.warn('[dice 3d] the animation stalled - showing the result'); try { const n = performance.now() + 1e6; useGL() ? drawGL(n) : drawFrame(n); } catch (e) {} finishNow(); } }, longest / FPS * 1000 + 2500);
     return list.length;
   }
+  const learn = ms => { perDie = perDie ? perDie * .6 + ms * .4 : ms; };
+  // time this device on a small pretend throw (nothing is shown); the first run only warms up
+  function timeDevice() { try { const sh = shapes(), L = Array.from({ length: 12 }, (_, i) => { const kind = [6, 20, 8][i % 3]; return { kind, shape: sh[kind] }; }), B = { x0: 40, x1: 700, y0: 200, y1: 700 }; simulate(L, 30, B, false); const t = performance.now(); simulate(L, 30, B, false); if (!perDie) learn((performance.now() - t) / L.length); } catch (e) {} }
   // get the dice ready in quiet moments after the sheet opens, so the first throw doesn't wait
   let warmed = '';
   function warm(key) {
+    if (!perDie) window.requestIdleCallback ? requestIdleCallback(timeDevice, { timeout: 2000 }) : setTimeout(timeDevice, 60);
     if (landed === false || warmed === (key || 'sheet')) return; warmed = key || 'sheet';
     try { ensure(); if (!useGL()) return; const sh = shapes(), idle = f => window.requestIdleCallback ? requestIdleCallback(f, { timeout: 3000 }) : setTimeout(f, 60);
       const go = () => { Dice3D.thumb && DiceGL.warm(DiceGL.setOf(key), [20, 6, 8, 12, 4, 10].map(k => ({ kind: k, shape: sh[k], show: k === 10 ? x => String(x % 10) : x => String(x) })), idle, d20Pose()); };
@@ -81055,9 +81072,9 @@ html.m-ui body.preview-readonly [data-m-view-input] { cursor: text !important; }
     if (b.kind === 4) { let bi = 0, bz = -9; b.shape.v.forEach((p, i) => { const z = Q.rot(q, p)[2]; if (z > bz) { bz = z; bi = i; } }); const c4 = toScreen(f.p); return { kind: 4, want: b.want, top: b.shape.vval[bi], flat: 1, x: Math.round(c4[0] + (opt.tray && trayAt ? rectOf(opt.tray).x - trayAt.x : 0)), y: Math.round(c4[1] + (opt.tray && trayAt ? rectOf(opt.tray).y - trayAt.y : 0)), r: Math.round(b.sc), secs: +(b.frames.length / FPS).toFixed(2) }; }
     let best = null, bz = -2; b.shape.faces.forEach(fc => { const z = Q.rot(q, fc.n)[2]; if (z > bz) { bz = z; best = fc; } });
     const c = toScreen(f.p); if (opt.tray && trayAt) { const r = rectOf(opt.tray); c[0] += r.x - trayAt.x; c[1] += r.y - trayAt.y; } return { kind: b.kind, want: b.want, top: best.val, label: b.show(best.val), flat: +bz.toFixed(3), x: Math.round(c[0]), y: Math.round(c[1]), r: Math.round(b.sc), secs: +(b.frames.length / FPS).toFixed(2) }; }); }
-  window.Dice3D = { throw: throwDice, clear, fade, redraw, busy: () => !landed, result, presets: Object.keys(PRESETS), max: MAX3D,
+  window.Dice3D = { throw: throwDice, clear, fade, redraw, busy: () => !landed, result, presets: Object.keys(PRESETS), get max() { return limitFor(innerWidth, (innerHeight - (innerWidth < 600 ? 342 : 198)) / CT, false, 1); },
     // a picture of a set, for the picker: a d20 lying with the 20 up
-    thumb: key => { ensure(); return useGL() ? DiceGL.thumb(key, d20Pose()) : ''; }, warm, quality: () => QUAL[qual] };
+    thumb: key => { ensure(); return useGL() ? DiceGL.thumb(key, d20Pose()) : ''; }, warm, quality: () => QUAL[qual], speed: () => perDie };
 })();
 </script>
 <script>
@@ -81856,8 +81873,8 @@ html.m-ui #dr-log{left:0;right:0;top:0;bottom:0;width:auto;border-radius:0;z-ind
     c.hidden = false; clearTimeout(cardT);
     cardT = setTimeout(() => { hideCard(); if (is3d() && S.where === 'sheet') Dice3D.fade(); }, 4000);
   }
-  // how many dice were left off the table (the 3D view throws up to Dice3D.max; d% counts as two)
-  function unthrown(r) { if (!window.Dice3D || !is3d()) return 0; const n = r.dice.reduce((a, d) => a + (d.die === 100 ? 2 : 1), 0); return Math.max(0, n - Dice3D.max); }
+  // how many dice were left off the table (the number shown depends on the device; d% counts as two)
+  function unthrown(r) { return is3d() && r.left3d || 0; }
   function critText(r) {
     return r.crit === 'success' ? (r.kind === 'attack' ? (r.natural === 20 ? 'Natural 20 \u2014 critical hit!' : `Natural ${r.natural} \u2014 critical hit (crit on ${r.critMin}\u201320)`) : 'Natural 20 \u2014 critical success!')
       : r.crit === 'fail' ? (r.kind === 'attack' ? 'Natural 1 \u2014 critical miss' : 'Natural 1 \u2014 critical failure') : '';
@@ -81880,7 +81897,7 @@ html.m-ui #dr-log{left:0;right:0;top:0;bottom:0;width:auto;border-radius:0;z-ind
       const fol = r.pending ? '' : follow(r).map(f => f.done ? `<span class="done">${esc(f.t)}</span>` : `<button type="button" data-fol="${f.k}" class="${f.hot ? 'hot' : ''}">${esc(f.t)}</button>`).join('');
       res = `<div class="dr-res ${r.crit === 'success' ? 'crit-s' : r.crit === 'fail' ? 'crit-f' : ''}" aria-live="polite">
         <div class="dr-lab">${esc(r.label)}${r.adv ? ` · <b>${r.adv === 'adv' ? 'Advantage' : 'Disadvantage'}</b>` : ''}</div>
-        ${in3d ? `<div class="dr-tray3d-slot"></div>${unthrown(r) ? `<div class="dr-det">${unthrown(r)} more dice not thrown \u2014 all are in the total</div>` : ''}` : `<div class="dr-tray ${S.anim}">${tray}${more}</div>`}
+        ${in3d ? `<div class="dr-tray3d-slot"></div>${unthrown(r) ? `<div class="dr-det">${unthrown(r)} more dice not thrown \u2014 all are in the total</div>` : ''}` : `<div class="dr-tray ${S.anim}">${tray}${more}</div>${unthrown(r) ? `<div class="dr-det">${unthrown(r)} more dice not thrown \u2014 all are in the total</div>` : ''}`}
         <div class="dr-tot"><b>${r.pending ? '\u2026' : r.total}</b><span class="dr-det">${r.pending ? 'Rolling\u2026' : esc(r.expr) + ' \u00b7 ' + fmtDetail(r, true)}</span></div>
         ${critTxt ? `<div class="dr-crit ${r.crit === 'success' ? 's' : 'f'}">${critTxt}</div>` : ''}
         ${!r.pending && r.elvenNote ? `<div class="dr-note">${esc(r.elvenNote)}</div>` : ''}
@@ -81917,6 +81934,7 @@ html.m-ui #dr-log{left:0;right:0;top:0;bottom:0;width:auto;border-radius:0;z-ind
       <div class="row"><span>Dice</span><span class="dr-seg" role="group" aria-label="Dice style">${segB('style', 'flat', 'Flat')}${segB('style', '3d', '3D')}</span></div>
       ${S.style === '3d' ? `<div class="row"><span>Roll them</span><span class="dr-seg" role="group" aria-label="Where 3D dice roll">${segB('where', 'panel', 'In the roller')}${segB('where', 'sheet', 'Across the sheet')}</span></div>
       <div class="row"><span>Size</span><span class="dr-seg" role="group" aria-label="Dice size">${segB('size', 's', 'Small')}${segB('size', 'm', 'Medium')}${segB('size', 'l', 'Large')}</span></div>
+      <div class="dr-det" style="margin:2px 0 8px">This device shows up to ${window.Dice3D ? Dice3D.max : 40} dice at once. Any more still count in the total.</div>
       <div class="row"><span>Sound</span><span class="dr-seg" role="group" aria-label="Dice sound">${segB('sound', 'off', 'Off')}${segB('sound', 'on', 'On')}</span></div>
       <div class="dr-sets" role="group" aria-label="Dice set">${setsHtml()}</div>` : ''}
     </details>`;
@@ -82059,11 +82077,11 @@ html.m-ui #dr-log{left:0;right:0;top:0;bottom:0;width:auto;border-radius:0;z-ind
   function throw3d(r) {
     // the d20 that made it a critical success or failure lights up
     const nat = d => r.crit && d.die === 20 && d.kept && (r.crit === 'fail' ? d.v === 1 : d.v === (r.natural || 20)), dice = r.dice.map(d => nat(d) ? Object.assign({}, d, { crit: r.crit }) : d);
-    const look = { colour: S.colour, sound: S.sound === 'on', size: { s: .78, m: 1, l: 1.3 }[S.size] || 1 };
+    const look = { onCount: k => { r.left3d = k; }, colour: S.colour, sound: S.sound === 'on', size: { s: .78, m: 1, l: 1.3 }[S.size] || 1 };
     if (S.where === 'panel') {
       open();
       // a deeper tray for a big handful
-      const many = dice.reduce((n, d) => n + (d.die === 100 ? 2 : 1), 0); tray().style.height = many > 14 ? '280px' : many > 8 ? '230px' : '';
+      const many = dice.reduce((n, d) => n + (d.die === 100 ? 2 : 1), 0); tray().style.height = many > 40 ? Math.min(420, Math.round(innerHeight * .45)) + 'px' : many > 14 ? '280px' : many > 8 ? '230px' : '';
       Dice3D.throw(dice, { tray: tray(), ...look, onLanded: () => { r.pending = false; if (S.last === r) render(); } });
     } else {
       if (S.open) render();
