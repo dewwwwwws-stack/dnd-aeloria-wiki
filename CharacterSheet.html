@@ -4073,6 +4073,7 @@ body.preview-readonly #mi-detail-edit-row * {
             <option value="weasel">Weasel</option>
           </select>
         </div>
+        <button class="tbtn" style="margin-top:10px" onclick="switchPage('companion')">Open the Familiar tab (all forms, hit points)</button>
         <div id="ws-familiar-block" style="margin-top:12px"></div>
       </div>
       <div id="ws-list" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,280px));gap:10px"></div>
@@ -20853,6 +20854,7 @@ function confirmGrantFreeSpell() {
   debouncedSave();
   if (typeof renderKnownSpells === 'function') renderKnownSpells();
   if (typeof renderSpellStats === 'function') renderSpellStats();
+  refreshSpellCreatureTabs();
   closeModal('grant-free-spell-modal');
   const sp = PHB_SPELL_LIST.find(s => s.key === _gfsSelectedKey);
   toast(`Granted "${sp?.name || _gfsSelectedKey}" for free - it won't count against your known-spell limit.`, 'ok');
@@ -29130,7 +29132,7 @@ window.syncFeatCatalogGrantedResources = syncFeatCatalogGrantedResources;
 // customResources entry syncFeatCatalogGrantedResources() maintains.
 // Spells a class/subclass feature lets you cast (Animal Speaker's rituals,
 // Consult the Spirits, ...), listed on the Spells tab under the feature's name.
-const FEATURE_GRANTED_SPELLS = [["barbarian/wild heart", 3, "Animal Speaker", ["beast_sense", "speak_with_animals"], "ritual"], ["barbarian/wild heart", 10, "Nature Speaker", ["commune_with_nature"], "ritual"], ["barbarian/path of lament", 6, "Commune with the Dead", ["speak_with_dead"], "ritual"], ["barbarian/ancestral guardian", 10, "Consult the Spirits", ["augury", "clairvoyance"], "listed"], ["barbarian/spiritual guardian", 10, "Consult the Spirits", ["augury", "clairvoyance"], "listed"], ["barbarian/giant", 3, "Giant Power", ["druidcraft", "thaumaturgy"], "atwill", "giant_power_cantrip"], ["fighter/arcane archer", 3, "Arcane Archer Lore", ["druidcraft", "prestidigitation"], "listed", "arcane_archer_lore_cantrip"], ["bard/glamour", 3, "Beguiling Magic", ["charm_person", "mirror_image"], "listed"], ["bard/glamour", 6, "Mantle of Majesty", ["command"], "listed"], ["bard/moon", 6, "Blessing of Moonlight", ["moonbeam"], "listed"], ["bard/college of spirits", 3, "Channeler", ["guidance"], "atwill"], ["bard/college of spirits", 6, "Empowered Channeling", ["spirit_guardians"], "onceLR"], ["fighter/banneret", 3, "Knightly Envoy", ["comprehend_languages"], "ritual"], ["monk/elements", 3, "Manipulate Elements", ["elementalism"], "listed"], ["ranger/drakewarden", 3, "Draconic Gift", ["thaumaturgy"], "listed"], ["ranger/swarmkeeper", 3, "Swarmkeeper Magic", ["mage_hand"], "listed"], ["rogue/house agent", 3, "House Insignia", ["friends"], "listed"], ["rogue/house agent", 3, "House Insignia", ["find_familiar"], "ritual"], ["rogue/house agent", 3, "House Insignia", ["charm_person"], "onceLR"], ["rogue/house agent", 5, "House Insignia", ["suggestion"], "onceLR"], ["rogue/house agent", 9, "House Insignia", ["hypnotic_pattern"], "onceLR"], ["sorcerer/faerzress sorcery", 14, "Faerzress Step", ["teleport"], "onceLR"], ["sorcerer/lunar sorcery", 1, "Moon Fire", ["sacred_flame"], "listed"], ["warlock/the undying", 1, "Among the Dead", ["spare_the_dying"], "listed"], ["warlock/the fathomless", 10, "Grasping Tentacles", ["evards_black_tentacles"], "onceLR"], ["wizard/illusionist", 3, "Improved Illusions", ["minor_illusion"], "listed"], ["wizard/illusionist", 6, "Phantasmal Creatures", ["summon_beast", "summon_fey"], "onceLR"], ["wizard/necromancy", 6, "Undead Thralls", ["animate_dead"], "onceLR"], ["wizard/transmutation", 3, "Wondrous Alteration", ["alter_self"], "onceLR"], ["wizard/transmutation", 10, "Shape-Shifter", ["polymorph"], "onceLR"], ["wizard/imaskarcanist", 10, "Secrets of Deep Imaskar", ["glyph_of_warding"], "onceLR"], ["cleric/freedom domain", 17, "Word of Freedom", ["freedom_of_movement"], "onceLR"], ["psion", 1, "Subtle Telekinesis", ["mage_hand"], "listed"], ["psion/psi warper", 3, "Teleportation", ["misty_step"], "onceLR"], ["paladin", 2, "Paladin's Smite", ["divine_smite"], "onceLR"], ["paladin", 5, "Faithful Steed", ["find_steed"], "onceLR"], ["druid", 1, "Druidic", ["speak_with_animals"], "listed"], ["bard", 20, "Words of Creation", ["power_word_heal", "power_word_kill"], "listed"]];
+const FEATURE_GRANTED_SPELLS = [["barbarian/wild heart", 3, "Animal Speaker", ["beast_sense", "speak_with_animals"], "ritual"], ["barbarian/wild heart", 10, "Nature Speaker", ["commune_with_nature"], "ritual"], ["barbarian/path of lament", 6, "Commune with the Dead", ["speak_with_dead"], "ritual"], ["barbarian/ancestral guardian", 10, "Consult the Spirits", ["augury", "clairvoyance"], "listed"], ["barbarian/spiritual guardian", 10, "Consult the Spirits", ["augury", "clairvoyance"], "listed"], ["barbarian/giant", 3, "Giant Power", ["druidcraft", "thaumaturgy"], "atwill", "giant_power_cantrip"], ["fighter/arcane archer", 3, "Arcane Archer Lore", ["druidcraft", "prestidigitation"], "listed", "arcane_archer_lore_cantrip"], ["bard/glamour", 3, "Beguiling Magic", ["charm_person", "mirror_image"], "listed"], ["bard/glamour", 6, "Mantle of Majesty", ["command"], "listed"], ["bard/moon", 6, "Blessing of Moonlight", ["moonbeam"], "listed"], ["bard/college of spirits", 3, "Channeler", ["guidance"], "atwill"], ["bard/college of spirits", 6, "Empowered Channeling", ["spirit_guardians"], "onceLR"], ["fighter/banneret", 3, "Knightly Envoy", ["comprehend_languages"], "ritual"], ["monk/elements", 3, "Manipulate Elements", ["elementalism"], "listed"], ["ranger/drakewarden", 3, "Draconic Gift", ["thaumaturgy"], "listed"], ["ranger/swarmkeeper", 3, "Swarmkeeper Magic", ["mage_hand"], "listed"], ["rogue/house agent", 3, "House Insignia", ["friends"], "listed"], ["rogue/house agent", 3, "House Insignia", ["find_familiar"], "ritual"], ["rogue/house agent", 3, "House Insignia", ["charm_person"], "onceLR"], ["rogue/house agent", 5, "House Insignia", ["suggestion"], "onceLR"], ["rogue/house agent", 9, "House Insignia", ["hypnotic_pattern"], "onceLR"], ["sorcerer/faerzress sorcery", 14, "Faerzress Step", ["teleport"], "onceLR"], ["sorcerer/lunar sorcery", 1, "Moon Fire", ["sacred_flame"], "listed"], ["warlock/the undying", 1, "Among the Dead", ["spare_the_dying"], "listed"], ["warlock/the fathomless", 10, "Grasping Tentacles", ["evards_black_tentacles"], "onceLR"], ["wizard/illusionist", 3, "Improved Illusions", ["minor_illusion"], "listed"], ["wizard/illusionist", 6, "Phantasmal Creatures", ["summon_beast", "summon_fey"], "onceLR"], ["wizard/necromancy", 6, "Undead Thralls", ["animate_dead"], "onceLR"], ["wizard/transmutation", 3, "Wondrous Alteration", ["alter_self"], "onceLR"], ["wizard/transmutation", 10, "Shape-Shifter", ["polymorph"], "onceLR"], ["wizard/imaskarcanist", 10, "Secrets of Deep Imaskar", ["glyph_of_warding"], "onceLR"], ["cleric/freedom domain", 17, "Word of Freedom", ["freedom_of_movement"], "onceLR"], ["psion", 1, "Subtle Telekinesis", ["mage_hand"], "listed"], ["psion/psi warper", 3, "Teleportation", ["misty_step"], "onceLR"], ["paladin", 2, "Paladin's Smite", ["divine_smite"], "onceLR"], ["paladin", 5, "Faithful Steed", ["find_steed"], "onceLR"], ["druid", 1, "Druidic", ["speak_with_animals"], "listed"], ["druid", 2, "Wild Companion", ["find_familiar"], "listed"], ["bard", 20, "Words of Creation", ["power_word_heal", "power_word_kill"], "listed"]];
 // Spells that come with an option picked in a class/subclass choice
 const CHOICE_OPTION_SPELLS = [["monk/tattooed warrior", 3, "Beast Tattoos", "tattoo_beast", {"Bat": ["dancing_lights"], "Butterfly": ["light"], "Crane": ["guidance"], "Horse": ["message"], "Tortoise": ["spare_the_dying"]}, "listed"], ["rogue/scion of the three", 3, "Dread Allegiance", "dread_allegiance", {"Bane": ["minor_illusion"], "Bhaal": ["blade_ward"], "Myrkul": ["chill_touch"]}, "atwill"], ["monk/tattooed warrior", 17, "Monster Tattoo", "tattoo_monster", {"Displacer Beast": ["mirror_image"]}, "listed"]];
 // Spells chosen in a class/subclass spell picker (stored with feat spells, but owned by the class)
@@ -38366,6 +38368,25 @@ function isSpellKnownOrPrepared(spellKey) {
   return false;
 }
 
+// Every spell the character can cast from any source: known / prepared ones, spells granted free, spells from class
+// features (Wild Companion's Find Familiar...), DM grants on feats and features, and magic items in use. The Familiar and
+// Summon tabs go by this; spell pickers keep using isSpellKnownOrPrepared, so a granted spell can still be learned.
+function getExtraGrantedSpells() {
+  if (!currentChar) return [];
+  const out = (currentChar.grantedSpells || []).map(g => ({ key: g.key, name: PHB_SPELL_LIST.find(s => s.key === g.key)?.name || g.key }));
+  for (const f of [getFeatureGrantedSpells, getFeatCatalogGrantedSpells, getMagicItemGrantedSpells]) { try { out.push(...f()); } catch (e) { console.warn('[granted spells]', e); } }
+  Object.values(currentChar.spells?.featSpells || {}).forEach(a => (a || []).forEach(k => { const sp = PHB_SPELL_LIST.find(s => s.key === k); if (sp) out.push({ key: sp.key, name: sp.name }); }));
+  return out.filter(s => s && s.key && s.available !== false);
+}
+function canCastSpellFromAnywhere(spellKey) {
+  return isSpellKnownOrPrepared(spellKey) || getExtraGrantedSpells().some(s => s.key === spellKey);
+}
+window.getExtraGrantedSpells = getExtraGrantedSpells; window.canCastSpellFromAnywhere = canCastSpellFromAnywhere;
+// a spell was granted or taken away: show or hide the Familiar and Summon tabs at once
+function refreshSpellCreatureTabs() {
+  try { updateCompanionTabVisibility(); renderCompanionTab(); if (typeof updateSummonTabVisibility === 'function') updateSummonTabVisibility(); if (typeof renderSummonAddControl === 'function') renderSummonAddControl(); } catch (e) { console.warn('[companion tabs]', e); }
+}
+
 // PHB 2024: spell level → minimum class level to gain it from a subclass list
 // ── Racial Bonus Spells ───────────────────────────────────────────
 // Spells granted by race features, keyed by race key.
@@ -39152,6 +39173,7 @@ function removeGrantedSpell(spellKey) {
   renderKnownSpells();
   renderSpellStats();
   renderActiveEffects();
+  refreshSpellCreatureTabs();
 }
 window.removeGrantedSpell = removeGrantedSpell;
 
@@ -64605,6 +64627,7 @@ function getSummonSpells() {
     ...getRacialBonusSpells(),
     ...getSubclassBonusSpells().filter(s => s.available),
     ...getInvocationGrantedSpells(),
+    ...getExtraGrantedSpells(),
     // A Spell Scroll in inventory containing a Summon/Conjure spell should
     // trigger the tab too, same as actually knowing/preparing the spell -
     // you can still cast it off the scroll even without it on your list.
@@ -68447,7 +68470,15 @@ window.initMobileAdaptations = initMobileAdaptations;
 // COMPANION TAB
 // ═══════════════════════════════════════════════════════════
 
+// A character whose class already has a companion of another kind (Wildfire Spirit, Beast Master's beast, Steel Defender...)
+// and who can also cast Find Familiar gets the familiar forms on the same tab, in their own picker.
 function getActiveCompanionDef() {
+  const a = _ownCompanionDef(); if (!a) return a;
+  const list = a.def.companions || [], ff = COMPANION_DEFS['generic/find_familiar'];
+  if (!ff || a.subKey === 'item/eye_of_the_watcher' || a.subKey === 'warlock/pact_of_the_legion' || /familiar/i.test(a.def.tabLabel || '') || list.some(c => /_ff$/.test(c.id)) || !canCastSpellFromAnywhere('find_familiar')) return a;
+  return { ...a, def: { ...a.def, tabLabel: a.def.tabLabel + ' & Familiar', companions: [...list, ...ff.companions] } };
+}
+function _ownCompanionDef() {
   if (!currentChar) return null;
   const classes = getAllClasses();
 
@@ -68535,7 +68566,7 @@ function getActiveCompanionDef() {
   // any subclass benefit. Only reached if none of the more specific
   // sources above already matched, so a Necromancer/Pact of the Chain
   // character keeps using their own richer entry instead.
-  if (typeof isSpellKnownOrPrepared === 'function' && isSpellKnownOrPrepared('find_familiar')) {
+  if (canCastSpellFromAnywhere('find_familiar')) {
     const casterEntry = classes.find(e => CLASS_SPELL_ABILITY[(e.class||'').toLowerCase().trim()]) || classes[0] || { class: '', levels: [] };
     return { subKey: 'generic/find_familiar', def: COMPANION_DEFS['generic/find_familiar'], classEntry: casterEntry };
   }
@@ -68732,7 +68763,7 @@ function renderBattleFamiliarPanel(subKey) {
   if (!panel) return;
   const bf = currentChar._battleFamiliar;
   const eligible = BATTLE_FAMILIAR_ELIGIBLE_SUBKEYS.includes(subKey);
-  const knowsSpell = isSpellKnownOrPrepared('battle_familiar');
+  const knowsSpell = canCastSpellFromAnywhere('battle_familiar');
   // Still show the "active" status/End Early banner even if the spell
   // somehow isn't in the known list right now (e.g. mid-edit) - knowing
   // the spell only gates whether you can CAST it, not whether an
@@ -69110,10 +69141,13 @@ function renderCompanionTab() {
   // Header
   const hdr = document.getElementById('companion-header');
   if (hdr) hdr.textContent = def.tabLabel;
+  // druids cast it through Wild Companion: say what is different about it
+  const wildComp = (getClassEntry('druid')?.levels?.length || 0) >= 2 && def.companions.some(c => /_ff$/.test(c.id)) ? 'Wild Companion: as a Magic action, spend a spell slot or a Wild Shape use to cast Find Familiar, no materials needed. This familiar is Fey and disappears when you finish a Long Rest.' : '';
+  const noteText = [def.note, wildComp].filter(Boolean).join(' ');
 
   // Note banner (Pact of the Chain rules, etc.)
   let noteBanner = document.getElementById('companion-note-banner');
-  if (def.note) {
+  if (noteText) {
     if (!noteBanner) {
       noteBanner = document.createElement('div');
       noteBanner.id = 'companion-note-banner';
@@ -69121,7 +69155,7 @@ function renderCompanionTab() {
       const blocks = document.getElementById('companion-blocks');
       blocks?.parentNode?.insertBefore(noteBanner, blocks);
     }
-    noteBanner.textContent = def.note;
+    noteBanner.textContent = noteText;
   } else if (noteBanner) {
     noteBanner.remove();
   }
@@ -100477,7 +100511,7 @@ async function _vBeastLoad() {
 // What the open character can use (players' Creatures page, and a filter for the DM)
 function _vCharCreatureCtx() {
   if (typeof currentChar === 'undefined' || !currentChar) return null;
-  const has = n => { const sp = PHB_SPELL_LIST.find(s => s.name.toLowerCase() === String(n).toLowerCase()); return sp && typeof isSpellKnownOrPrepared === 'function' && isSpellKnownOrPrepared(sp.key); };
+  const has = n => { const sp = PHB_SPELL_LIST.find(s => s.name.toLowerCase() === String(n).toLowerCase()); return sp && canCastSpellFromAnywhere(sp.key); };
   let chain = false; try { chain = parseInvocations().some(e => /Pact of the Chain/.test(e.name)); } catch (e) {}
   const dl = typeof getClassLevelCount === 'function' ? getClassLevelCount('druid') : 0;
   const moon = dl && (currentChar.classes || []).some(c => c.class === 'druid' && /moon/i.test(c.subclass || ''));
@@ -110439,6 +110473,7 @@ ${R} .vt-dhead{padding:4px 16px 10px}${R} .vt-dhead .vt-x{display:none}${R} .vt-
 ${R} .vt-stats{flex-wrap:wrap}${R} .vt-stat{flex:1 1 40%}${R} .vt-dfoot{padding:10px 16px calc(12px + env(safe-area-inset-bottom))}${R} .vt-dfoot > *{min-height:48px}
 }
 ${B}{${R} :is(.vt-shead,.vt-sfoot,.vt-dbk){display:none}}
+#companion-blocks .crc-vitals.crc-vitals{display:flex!important;flex-wrap:wrap}#companion-blocks .crc-vitals > .crc-tile{flex:1 1 90px!important;min-width:0;box-sizing:border-box}#companion-blocks .crc-vitals > .crc-tile:last-child{flex:2 1 210px!important}
 #spell-detail-meta .meta-pill{white-space:normal;max-width:100%;box-sizing:border-box}
 @media (prefers-reduced-motion:reduce){${R} *{transition:none!important}}
 `; document.head.appendChild(st);
