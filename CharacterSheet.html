@@ -80628,7 +80628,13 @@ html.m-ui body.preview-readonly [data-m-view-input] { cursor: text !important; }
   // perDie is how long this device takes to work out one die (timed quietly after the sheet opens and on every throw).
   const LIMIT_TOP = 150, LIMIT_LOW = 20, READY_MS = 260; let perDie = 0, slowCap = LIMIT_TOP;
   function roomFor(w, h, tray, size) { const least = (tray ? 13 : w < 600 ? 17 : 22) * Math.min(1.15, Math.max(.9, size || 1)), S = Object.values(SCALE), one = S.reduce((a, x) => a + 4 * x * x, 0) / S.length; return Math.floor(Math.max(0, w) * Math.max(0, h) * .45 / (one * least * least)); }
-  function limitFor(w, h, tray, size) {
+  // the player's own number instead, if they set one (kept on this device, not on the character: another device has its own)
+  const OWN_TOP = 300; let own = 0;
+  const cleanOwn = v => { const n = Math.round(Number(v)); return n > 0 ? Math.min(OWN_TOP, n) : 0; };
+  try { own = cleanOwn(localStorage.getItem('dice_max')); } catch (e) {}
+  function setOwn(v) { own = cleanOwn(v); try { if (own) localStorage.setItem('dice_max', own); else localStorage.removeItem('dice_max'); } catch (e) {} return own; }
+  function limitFor(w, h, tray, size) { return own || autoLimit(w, h, tray, size); }
+  function autoLimit(w, h, tray, size) {
     const touch = matchMedia('(pointer: coarse)').matches, speed = perDie ? READY_MS / perDie : touch ? 40 : 80;
     return Math.max(LIMIT_LOW, Math.min(LIMIT_TOP, slowCap, Math.floor(speed), roomFor(w, h, tray, size)));
   }
@@ -81011,14 +81017,14 @@ html.m-ui body.preview-readonly [data-m-view-input] { cursor: text !important; }
       S = Math.max(13, Math.min(40, Math.min(r.w, r.h) / (n > 26 ? 14 : n > 14 ? 11.5 : n > 10 ? 10 : n > 6 ? 8 : n > 3 ? 6.4 : 4.4)));
       const pad = S;
       B = { x0: r.x + 3 + pad, x1: r.x + r.w - 3 - pad, y0: (r.y + 3 + pad) / CT, y1: (r.y + r.h - 3 - pad) / CT };
-      S = fitSize(S, shown, r.w - 6, (r.h - 6) / CT, 9); B = { x0: r.x + 3 + S, x1: r.x + r.w - 3 - S, y0: (r.y + 3 + S) / CT, y1: (r.y + r.h - 3 - S) / CT };
+      S = fitSize(S, shown, r.w - 6, (r.h - 6) / CT, own ? 5 : 9); B = { x0: r.x + 3 + S, x1: r.x + r.w - 3 - S, y0: (r.y + 3 + S) / CT, y1: (r.y + r.h - 3 - S) / CT };
     } else {
       trayAt = null;
       S = Math.max(20, Math.min(56, Math.min(W, H) / (n > 14 ? 14 : n > 10 ? 12 : n > 6 ? 10 : n > 3 ? 8.5 : 7))) * (o.size || 1);
       const pad = S * 1.15, top = (o.bounds && o.bounds.top) || (W < 600 ? 270 : 200), bottom = (o.bounds && o.bounds.bottom) || 8;
       const left = (o.bounds && o.bounds.left) || 0, right = (o.bounds && o.bounds.right) || 0;
       B = { x0: left + pad, x1: W - right - pad, y0: (top + pad) / CT, y1: (H - pad - bottom) / CT };
-      const S2 = fitSize(S, shown, W - right - left, (H - bottom - top) / CT, 14);
+      const S2 = fitSize(S, shown, W - right - left, (H - bottom - top) / CT, own ? 6 : 14);
       if (S2 < S) { S = S2; const p2 = S * 1.15; B = { x0: left + p2, x1: W - right - p2, y0: (top + p2) / CT, y1: (H - p2 - bottom) / CT }; }
     }
     const simT = performance.now(), sim = simulate(shown, S, B, !!opt.tray); if (n >= 10) learn((performance.now() - simT) / n);
@@ -81072,7 +81078,7 @@ html.m-ui body.preview-readonly [data-m-view-input] { cursor: text !important; }
     if (b.kind === 4) { let bi = 0, bz = -9; b.shape.v.forEach((p, i) => { const z = Q.rot(q, p)[2]; if (z > bz) { bz = z; bi = i; } }); const c4 = toScreen(f.p); return { kind: 4, want: b.want, top: b.shape.vval[bi], flat: 1, x: Math.round(c4[0] + (opt.tray && trayAt ? rectOf(opt.tray).x - trayAt.x : 0)), y: Math.round(c4[1] + (opt.tray && trayAt ? rectOf(opt.tray).y - trayAt.y : 0)), r: Math.round(b.sc), secs: +(b.frames.length / FPS).toFixed(2) }; }
     let best = null, bz = -2; b.shape.faces.forEach(fc => { const z = Q.rot(q, fc.n)[2]; if (z > bz) { bz = z; best = fc; } });
     const c = toScreen(f.p); if (opt.tray && trayAt) { const r = rectOf(opt.tray); c[0] += r.x - trayAt.x; c[1] += r.y - trayAt.y; } return { kind: b.kind, want: b.want, top: best.val, label: b.show(best.val), flat: +bz.toFixed(3), x: Math.round(c[0]), y: Math.round(c[1]), r: Math.round(b.sc), secs: +(b.frames.length / FPS).toFixed(2) }; }); }
-  window.Dice3D = { throw: throwDice, clear, fade, redraw, busy: () => !landed, result, presets: Object.keys(PRESETS), get max() { return limitFor(innerWidth, (innerHeight - (innerWidth < 600 ? 342 : 198)) / CT, false, 1); },
+  window.Dice3D = { throw: throwDice, clear, fade, redraw, busy: () => !landed, result, presets: Object.keys(PRESETS), setOwn, get own() { return own; }, ownTop: OWN_TOP, get auto() { return autoLimit(innerWidth, (innerHeight - (innerWidth < 600 ? 342 : 198)) / CT, false, 1); }, get max() { return limitFor(innerWidth, (innerHeight - (innerWidth < 600 ? 342 : 198)) / CT, false, 1); },
     // a picture of a set, for the picker: a d20 lying with the 20 up
     thumb: key => { ensure(); return useGL() ? DiceGL.thumb(key, d20Pose()) : ''; }, warm, quality: () => QUAL[qual], speed: () => perDie };
 })();
@@ -81703,6 +81709,7 @@ html.m-ui #dr-panel{left:0;right:0;bottom:0;width:auto;max-width:none;max-height
 .dr-clr:hover{color:var(--red);border-color:var(--red)}
 .dr-x{width:36px;height:36px;border-radius:50%;border:0;background:none;color:var(--text2);font-size:18px}
 .dr-seg{display:inline-grid;grid-auto-flow:column;gap:2px;padding:2px;border-radius:9px;background:var(--bg3);border:1px solid var(--border)}
+.dr-set .row .dr-maxbox{display:flex;align-items:center;gap:8px;letter-spacing:0;text-transform:none}.dr-maxbox .dr-seg{flex:1;grid-auto-columns:1fr}.dr-maxbox .dr-seg button{padding:0 6px;white-space:nowrap}#dr-max{-moz-appearance:textfield;appearance:textfield;flex:none}#dr-max::-webkit-inner-spin-button,#dr-max::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}#dr-max{width:72px;height:36px;box-sizing:border-box;padding:0 8px;border:1px solid var(--border);border-radius:9px;background:var(--bg3);color:var(--text);font:600 16px/1 var(--font-ui);text-align:center}#dr-max:focus{border-color:var(--accent);outline:none}
 .dr-seg button{min-width:44px;height:30px;border:0;border-radius:7px;background:none;color:var(--text2);font-size:12px;font-weight:600}
 .dr-seg button[aria-pressed="true"]{background:var(--accent);color:var(--bg,#000)}
 .dr-body{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:10px 12px;display:flex;flex-direction:column;gap:10px}
@@ -81854,6 +81861,8 @@ html.m-ui #dr-log{left:0;right:0;top:0;bottom:0;width:auto;border-radius:0;z-ind
       if (e.key === 'Enter' && e.target.id === 'dr-expr') { e.preventDefault(); typed(e.target.value); }
     });
     p.addEventListener('input', e => { if (e.target.id === 'dr-expr') S.typed = e.target.value; });
+    p.addEventListener('change', e => { if (e.target.id !== 'dr-max') return; const was = Dice3D.own; Dice3D.setOwn(Number(e.target.value) > 0 ? e.target.value : was); renderInPlace(); });
+    p.addEventListener('keydown', e => { if (e.target.id === 'dr-max' && e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); e.target.blur(); } });
   }
   function open() { ensureUi(); S.open = true; render(); $('dr-panel').hidden = false; $('dr-back').hidden = !phone(); }
   function close() { S.open = false; const p = $('dr-panel'); if (p) p.hidden = true; const b = $('dr-back'); if (b) b.hidden = true; if (is3d() && S.where === 'panel') Dice3D.clear(); }
@@ -81927,6 +81936,14 @@ html.m-ui #dr-log{left:0;right:0;top:0;bottom:0;width:auto;border-radius:0;z-ind
   // the dice sets, each shown as it really looks (drawn when the settings are first opened)
   const setsHtml = () => Object.entries(window.DiceGL ? DiceGL.sets : {}).map(([k, d]) => { const pic = S.setOpen ? Dice3D.thumb(k) : '';
     return `<button type="button" class="dr-setb" data-set="colour" data-v="${k}" aria-pressed="${S.colour === k}">${pic ? `<img src="${pic}" alt="">` : `<i style="background:${d.a || 'var(--accent)'}"></i>`}<span>${d.name}</span></button>`; }).join('');
+  // redraw without losing the place in the settings
+  function renderInPlace() { const el = () => { let n = $('dr-panel')?.querySelector('.dr-set'); while (n && !(n.scrollHeight > n.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(n).overflowY))) n = n.parentElement; return n; }; const a = el(), y = a ? a.scrollTop : 0; render(); const b = el(); if (b) b.scrollTop = y; }
+  // how many dice are shown at once: worked out for this device, or the player's own number (on this device only)
+  function maxHtml() {
+    if (!window.Dice3D) return ''; const own = Dice3D.own, auto = Dice3D.auto;
+    return `<div class="row"><span>Most dice shown</span><span class="dr-maxbox"><span class="dr-seg" role="group" aria-label="Most dice shown at once"><button type="button" data-max="auto" aria-pressed="${!own}">Auto</button><button type="button" data-max="own" aria-pressed="${!!own}">My number</button></span>${own ? `<input id="dr-max" type="number" inputmode="numeric" min="1" max="${Dice3D.ownTop}" value="${own}" aria-label="My number of dice, 1 to ${Dice3D.ownTop}">` : ''}</span></div>
+      <div class="dr-det" style="margin:2px 0 8px">${own ? `Your number, on this device only (1 to ${Dice3D.ownTop}). Auto would be ${auto}.${own > auto ? ' Big throws may be small, slow to start or jerky.' : ''}` : `Auto picks ${auto} for this device.`} Any more still count in the total.</div>`;
+  }
   function settingsHtml() {
     const segB = (k, v, t) => `<button type="button" data-set="${k}" data-v="${v}" aria-pressed="${S[k] === v}">${t}</button>`;
     const sw = (v, t, c) => `<button type="button" class="dr-sw" data-set="colour" data-v="${v}" aria-pressed="${S.colour === v}"><i style="background:${c}"></i>${t}</button>`;
@@ -81934,7 +81951,7 @@ html.m-ui #dr-log{left:0;right:0;top:0;bottom:0;width:auto;border-radius:0;z-ind
       <div class="row"><span>Dice</span><span class="dr-seg" role="group" aria-label="Dice style">${segB('style', 'flat', 'Flat')}${segB('style', '3d', '3D')}</span></div>
       ${S.style === '3d' ? `<div class="row"><span>Roll them</span><span class="dr-seg" role="group" aria-label="Where 3D dice roll">${segB('where', 'panel', 'In the roller')}${segB('where', 'sheet', 'Across the sheet')}</span></div>
       <div class="row"><span>Size</span><span class="dr-seg" role="group" aria-label="Dice size">${segB('size', 's', 'Small')}${segB('size', 'm', 'Medium')}${segB('size', 'l', 'Large')}</span></div>
-      <div class="dr-det" style="margin:2px 0 8px">This device shows up to ${window.Dice3D ? Dice3D.max : 40} dice at once. Any more still count in the total.</div>
+      ${maxHtml()}
       <div class="row"><span>Sound</span><span class="dr-seg" role="group" aria-label="Dice sound">${segB('sound', 'off', 'Off')}${segB('sound', 'on', 'On')}</span></div>
       <div class="dr-sets" role="group" aria-label="Dice set">${setsHtml()}</div>` : ''}
     </details>`;
@@ -81991,6 +82008,7 @@ html.m-ui #dr-log{left:0;right:0;top:0;bottom:0;width:auto;border-radius:0;z-ind
     if (b.dataset.q) { const d = b.dataset.q; S.err = ''; roll(S.count + 'd' + (d === '100' ? '%' : d), { kind: 'other', test: d === '20' && S.count === 1, adv: d === '20' && S.count === 1 && S.mode !== 'normal' ? S.mode : null, label: S.count + 'd' + (d === '100' ? '%' : d) }); return; }
     if (b.dataset.hist) { const h = history()[+b.dataset.hist]; if (h) { const o = Object.assign({}, h.opt || {}); if (o.test && S.mode !== 'normal') o.adv = S.mode; roll(h.expr, o); } return; }
     if (b.dataset.fol) { followUp(b.dataset.fol); return; }
+    if (b.dataset.max) { Dice3D.setOwn(b.dataset.max === 'own' ? Dice3D.own || Dice3D.auto : 0); renderInPlace(); if (b.dataset.max === 'own') { const i = $('dr-max'); if (i) { i.focus({ preventScroll: true }); i.select(); } } return; }
     if (b.dataset.set) {
       const k = b.dataset.set, v = b.dataset.v; S[k] = v; setP({ style: 'diceStyle', where: 'diceWhere', size: 'diceSize', sound: 'diceSound' }[k] || 'diceColour', v);
       if (window.Dice3D) Dice3D.clear(); hideCard();
