@@ -44638,15 +44638,20 @@ function renderAttacksPanel() {
     // inconsistency only surfaced while building an honest hover breakdown
     // for these two rows, so fixed alongside adding the tooltips.
     const monkExPen = exhaustionD20Penalty(), monkDrunkPen = getDrunkennessAttackPenalty();
-    const atkBonus = bestMod + prof - monkExPen - monkDrunkPen;
+    // A bonus typed on the Unarmed Strike itself (a gift, a magic tattoo...) counts for these two as well: they are Unarmed Strikes
+    const _usRow = (currentChar.weapons || []).filter(w => w && w.weaponKey === 'unarmed_strike' && w.equipped !== false)
+      .sort((a, b) => ((+b.attackBonus || 0) + (+b.damageBonus || 0)) - ((+a.attackBonus || 0) + (+a.damageBonus || 0)))[0];
+    const usAtk = +_usRow?.attackBonus || 0, usDmg = +_usRow?.damageBonus || 0, _sg = n => (n < 0 ? '\u2212' : '+') + Math.abs(n);
+    const atkBonus = bestMod + prof + usAtk - monkExPen - monkDrunkPen;
     const atkStr   = (atkBonus >= 0 ? '+' : '') + atkBonus;
-    const dmgBonus = bestMod >= 0 ? '+' + bestMod : '' + bestMod;
+    const dmgBonus = bestMod + usDmg >= 0 ? '+' + (bestMod + usDmg) : '' + (bestMod + usDmg);
 
     const monkAtkParts = [`${abilLabel} mod (${bestMod>=0?'+':''}${bestMod})`, `Proficiency (+${prof})`];
+    if (usAtk) monkAtkParts.push(`Unarmed Strike bonus (${_sg(usAtk)})`);
     if (monkExPen) monkAtkParts.push(`Exhaustion (\u2212${monkExPen})`);
     if (monkDrunkPen) monkAtkParts.push(`Drunk (\u2212${monkDrunkPen})`);
     const monkAtkBreakdown = `${monkAtkParts.join(' + ')} = ${atkStr} to hit`;
-    const monkDmgBreakdown = `1d${monkDieSize} (Martial Arts die)${bestMod!==0?` + ${abilLabel} mod (${dmgBonus})`:''} bludgeoning`;
+    const monkDmgBreakdown = `1d${monkDieSize} (Martial Arts die)${bestMod!==0?` + ${abilLabel} mod (${_sg(bestMod)})`:''}${usDmg?` + Unarmed Strike bonus (${_sg(usDmg)})`:''} bludgeoning`;
 
     if (hasAnyAttack) {
       const sep = document.createElement('div');
@@ -110786,7 +110791,8 @@ ${B}{${R} :is(.vt-shead,.vt-sfoot,.vt-dbk){display:none}}
   const mod = v => Math.floor(((parseInt(v, 10) || 10) - 10) / 2), sg = n => (n >= 0 ? '+' : '') + n, say = (t, k) => { if (typeof toast === 'function') toast(t, k || 'ok'); };
   const crNum = c => { const f = String(c ?? '').match(/^(\d+)\/(\d+)$/); return f ? f[1] / f[2] : parseFloat(c); };
   const C = () => (typeof currentChar !== 'undefined' ? currentChar : null), mine = () => C() && C()._shape || null, others = () => (C() && C()._shapeOthers) || [];
-  const can = k => { try { return canCastSpellFromAnywhere(k); } catch (e) { return false; } };
+  // an item that turns you into one set form (Cloak of the Bat) has its own card on the Forms tab: it isn't a Polymorph into any Beast
+  const can = k => { const c = C(), all = c && c.magicItems; try { if (k !== 'polymorph' || !all || !all.some(i => getPolymorphFormDef(i))) return canCastSpellFromAnywhere(k); c.magicItems = all.filter(i => !getPolymorphFormDef(i)); return canCastSpellFromAnywhere(k); } catch (e) { return false; } finally { if (all) c.magicItems = all; } };
   const castable = () => KEYS.filter(can);
   const save = () => { if (typeof debouncedSave === 'function') debouncedSave(); };
   const an = n => (/^[aeiou]/i.test(n) ? 'an ' : 'a ') + n;
@@ -111052,6 +111058,60 @@ html.m-ui .shp-r :is(select,input){min-height:44px;font-size:16px}html.m-ui .shp
   st.textContent += '#vault-root[data-vtab="chars"] :is(.vt-gname,.vt-qk,.vt-onc,.vt-lbl,.vt-type){text-transform:none}';
   if (typeof vaultDraw === 'function') { const _v = vaultDraw; window.vaultDraw = vaultDraw = function () { const r = $('vault-root'); if (r) r.dataset.vtab = _V.tab; return _v.apply(this, arguments); }; }
   Object.assign(window, { resEditMax, resEditOpen, resEditClose, resEditSave });
+})();
+</script>
+<script>
+// ═══════════════════════════════════════════════════════════════════════
+// WHAT A REST ENDS, AND TWO QUIET LEVEL-UP TRAPS (step 118, 28 Dec 2026)
+// Long Rest: Temporary Hit Points go, and so do Mutable Form, summoned creatures, Concentration and transformations that can't last 8 hours.
+// Short Rest: Mutable Form (1 or 10 minutes). The DM's rest-everyone buttons use the same data step.
+// Shown when they apply: hit points not rolled yet for a level, and ability scores locked at a typed number.
+// ═══════════════════════════════════════════════════════════════════════
+(function () {
+  'use strict';
+  const $ = id => document.getElementById(id), C = () => (typeof currentChar !== 'undefined' ? currentChar : null);
+  const spell = k => PHB_SPELL_LIST.find(s => s.key === k);
+  // true when the spell can't outlast 8 hours: minutes, or up to 8 hours (and no higher slot that makes it last longer)
+  const short = k => { const s = spell(k), d = String(s?.duration || ''); if (/day|dispel|instant|special|perm/i.test(d)) return false; const m = /(\d+)\s*(rnds?|rounds?|min|h)/i.exec(d); return !!m && !(/^h/i.test(m[2]) && +m[1] > 8) && !/\b(24 hours|until dispelled)\b/i.test(s.descFull || s.desc || ''); };
+  let ended = [];
+  function endForm() { const c = C(), m = c && c._mutableForm; if (!m || !m.active) return; Object.assign(m, { active: false, tempHP: 0, dieRoll: 0, diceSpent: 0 }); ended.push('Mutable Form'); }
+  { const _l = _longRestData; window._longRestData = _longRestData = function () {
+      const o = _l.apply(this, arguments), c = C(); ended = []; if (!c) return o;
+      c.hp_temp = 0; endForm();
+      const go = (c._activeSummons || []).filter(k => SUMMON_SPELL_DEFS[k] && short(k));
+      if (go.length) { c._activeSummons = c._activeSummons.filter(k => !go.includes(k)); go.forEach(k => { if (c._summonHP) delete c._summonHP[k]; ended.push(spell(k)?.name || k); }); }
+      if (c._shape && !c._shape.perm) { const k = c._shape.spell; if (c._concentrating && c._concentrating.key === k) delete c._concentrating; delete c._shape; }
+      if (c._shapeOthers) { c._shapeOthers = c._shapeOthers.filter(x => x.perm); if (!c._shapeOthers.length) delete c._shapeOthers; }
+      return o; }; }
+  { const _s = _shortRestData; window._shortRestData = _shortRestData = function () { const o = _s.apply(this, arguments); ended = []; endForm(); return o; }; }
+  function redraw() {
+    const c = C(), run = f => { try { f(); } catch (e) {} }, t = $('hp-temp'); if (!c) return; if (t) t.value = c.hp_temp || 0;
+    run(() => refreshMutableFormMechanics()); run(() => deactivateIneligibleActiveEffects()); run(() => syncSummonSharedResistance()); run(() => updateSummonTabVisibility()); run(() => { if ($('page-summon')?.classList.contains('active')) renderSummonTab(); });
+    run(() => renderActiveEffects()); run(() => recalcAll()); run(() => renderAttacksPanel()); run(() => window.shpDraw?.()); run(() => window.mRefresh?.());
+  }
+  ['doLongRest', 'doShortRest'].forEach(n => { const f = window[n]; if (typeof f !== 'function') return; const w = function () {
+    const c = C(); if (!c || window._previewMode || (typeof isSimulacrum === 'function' && isSimulacrum())) return f.apply(this, arguments);
+    if (n === 'doLongRest' && c._concentrating && short(c._concentrating.key)) { const nm = c._concentrating.name || spell(c._concentrating.key)?.name; try { clearConcentration(); } catch (e) {} if (nm) setTimeout(() => toast(`${nm} ended: you finished a Long Rest`, 'info'), 500); }
+    const o = f.apply(this, arguments), L = ended; ended = []; redraw(); if (L.length) setTimeout(() => toast(`${L.join(', ')} ended`, 'info'), 700); return o; };
+    window[n] = w; if (n === 'doLongRest') doLongRest = w; else doShortRest = w; });
+
+  // ── notes that show only when they matter ──
+  const note = (id, host, before, html, act, label) => { let b = $(id); if (!html) { if (b) b.remove(); return; } if (!b) { b = document.createElement('div'); b.id = id; b.className = 'rst-note'; } if (b.parentElement !== host) host.insertBefore(b, before); const h = `<span>${html}</span><button type="button" class="tbtn">${label}</button>`; if (b._h !== h) { b._h = h; b.innerHTML = h; b.querySelector('button').onclick = act; } };
+  function notes() {
+    const c = C(); if (!c) return;
+    try { const mx = $('hp-max'), row = document.querySelector('#page-main [onclick*="hp-method-modal"]')?.closest('.panel') || mx?.closest('.panel'), after = row && row.querySelector('.panel-title');
+      const miss = c.hp_method === 'roll' ? Array.from({ length: Math.max(0, getLevel() - 1) }, (_, i) => i + 2).filter(l => !(parseInt((c.hpRolls || {})[l], 10) >= 1)) : [];
+      if (after) note('rst-hp', row, after.nextSibling, miss.length ? `Hit points for level${miss.length > 1 ? 's' : ''} ${miss.join(', ')} not entered yet, so ${miss.length > 1 ? 'they count' : 'it counts'} as a roll of 1.` : '', () => openModal('hp-method-modal'), 'Enter roll'); } catch (e) {}
+    try { const pg = $('page-feats'), hs = (c.abilityLayers || {}).hardSet || {}, L = ['str', 'dex', 'con', 'int', 'wis', 'cha'].filter(a => hs[a] != null && hs[a] !== ''), NM = { str: 'Strength', dex: 'Dexterity', con: 'Constitution', int: 'Intelligence', wis: 'Wisdom', cha: 'Charisma' };
+      if (pg) note('rst-lock', pg, pg.firstChild, L.length ? `${L.length === 6 ? 'All six ability scores are' : L.map(a => NM[a]).join(', ') + (L.length > 1 ? ' are' : ' is')} locked at a typed number, so feats and ability increases won't change ${L.length > 1 ? 'them' : 'it'}. Clear the Hard Set box in Ability Scores, Setup to unlock.` : '', () => openModal('asi-modal'), 'Open Setup'); } catch (e) {}
+  }
+  { const _r = recalcAll; window.recalcAll = recalcAll = function () { const o = _r.apply(this, arguments); notes(); return o; }; }
+  { const _p = switchPage; window.switchPage = switchPage = function () { const o = _p.apply(this, arguments); notes(); return o; }; }
+  // opening another character in the same window: the last one's Concentration doesn't stay on screen
+  function concShown() { const c = C(); if (!c || c._concentrating) return; ['conc-spell-name', 'sp-conc-spell-name'].forEach(i => { const e = $(i); if (e && e.textContent !== 'Clear') { e.textContent = 'Clear'; e.style.fontStyle = 'italic'; e.style.color = 'var(--text2)'; } });
+    ['conc-damage-taken', 'sp-conc-damage-taken'].forEach(i => { const e = $(i); if (e) e.value = ''; }); ['conc-dc-result', 'sp-conc-dc-result'].forEach(i => { const e = $(i); if (e) e.textContent = '-'; }); try { _concSpellKey = null; } catch (e) {} }
+  { const _e = enterApp; window.enterApp = enterApp = function () { concShown(); const o = _e.apply(this, arguments); concShown(); setTimeout(notes, 900); return o; }; }
+  const st = document.createElement('style'); st.textContent = `.rst-note{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin:0 0 12px;padding:10px 14px;border:1px solid var(--amber,var(--accent));border-radius:10px;background:var(--bg2);font:400 14px/1.45 var(--font-ui);color:var(--text);text-transform:none;letter-spacing:normal}.rst-note span{flex:1 1 200px}`; document.head.appendChild(st);
 })();
 </script>
 <!-- the magic item list, last: it is the biggest single part of the page and nothing on the login screen needs it -->
