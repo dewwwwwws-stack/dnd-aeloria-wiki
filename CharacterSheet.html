@@ -13893,7 +13893,7 @@ function startCatalogFallbackPolling() {
 // save conflict - the file's value always wins. Without this, the open
 // sheet's next save (there is one every 60s) wrote its own stale copy back
 // and silently undid the DM's change.
-const DM_OWNED_FIELDS = ['_campaign', 'hideFromSelector', 'hideFromPartyView', 'quickPlay', '_dmNote', 'speciesOverride'];
+const DM_OWNED_FIELDS = ['_campaign', 'hideFromSelector', 'hideFromPartyView', 'quickPlay', '_dmNote', 'speciesOverride', '_resEdit'];
 function adoptDmOwnedFields(fresh) {
   if (!currentChar || !fresh) return [];
   const changed = [];
@@ -15198,10 +15198,11 @@ async function setDMPin() {
   status.textContent = 'Updating…';
 
   try {
-    let sha = null;
-    try { const f = await GH.getFile('_dm.json'); sha = f.sha; } catch {}
+    // This file also holds the campaigns, class glyphs and custom languages: only the PIN changes.
+    let sha = null, dm = {};
+    try { const f = await GH.getFile('_dm.json'); sha = f.sha; dm = f.content || {}; } catch (e) { if (e.status !== 404) throw e; }
     const hash = await hashPIN(newPin);
-    await GH.putFile('_dm.json', { pinHash: hash }, sha);
+    await GH.putFile('_dm.json', { ...dm, pinHash: hash }, sha);
     status.style.color = 'var(--green)';
     status.textContent = 'DM PIN updated.';
     document.getElementById('dm-new-pin').value = '';
@@ -34566,7 +34567,7 @@ function toggleRageActive() {
   const level = getLevel();
   const barbLv = getClassLevelCount('barbarian') || getClassLevelCount('shaman') || 0;
   const maxByLevel = [0,2,2,3,3,3,4,4,4,4,4,4,5,5,5,5,5,6,6,6,6];
-  const max = maxByLevel[Math.min(barbLv, 20)] || 0;
+  const _rageMax = maxByLevel[Math.min(barbLv, 20)] || 0, max = typeof resEditMax === 'function' ? resEditMax('rage', _rageMax) : _rageMax;
   const used = parseInt(currentChar.resources?.rage) || 0;
   const avail = Math.max(0, max - used);
 
@@ -40671,7 +40672,7 @@ function calcWeaponAttack(entry) {
     if (best.dmgAbility && abs[best.dmgAbility] !== undefined) {
       unarmedDmgAbility = best.dmgAbility;
     }
-    if (best.abilityOverride === 'dex_or_str') abilityKey = abilMod >= abilityMod(abs.dex) ? 'str' : 'dex';
+    if (best.abilityOverride === 'dex_or_str') abilityKey = abilityMod(abs.str) >= abilityMod(abs.dex) ? 'str' : 'dex';
   }
   if (!dmgDie && phbWeapon && !isUnarmed) {
     dmgCount = phbWeapon.damage.count;
@@ -80266,7 +80267,7 @@ html.m-ui #page-dm > div { padding: 0 !important; }
       <h3 style="font-size:13px;letter-spacing:.1em;text-transform:uppercase;color:var(--accent);margin:18px 0 8px">Conditions</h3>
       <div class="m-grid2">${list.map(x => `<button class="m-tog ${on.includes(x) ? 'on' : ''}" aria-pressed="${on.includes(x)}" onclick="mDmCond(${esc(JSON.stringify(x))})">${esc(x)}</button>`).join('')}</div>
       <div class="m-step"><div style="font-size:15px;color:var(--text-hi);font-weight:500">Exhaustion</div><div style="display:flex;align-items:center;gap:6px"><button onclick="mDmExh(-1)" aria-label="Lower exhaustion">−</button><b style="width:24px;text-align:center;font-size:20px;color:var(--text-hi)">${exh}</b><button onclick="mDmExh(1)" aria-label="Raise exhaustion">+</button></div></div>
-      <div class="m-acts" style="margin-top:16px"><button class="m-btn pri" onclick="closeModal('m-dmchar-modal');dmLoadChar('${esc(dmSel)}')">Open their sheet</button></div>`;
+      <div class="m-acts" style="margin-top:16px"><button class="m-btn" onclick="resEditOpen('${esc(dmSel)}')">Feature uses</button><button class="m-btn pri" onclick="closeModal('m-dmchar-modal');dmLoadChar('${esc(dmSel)}')">Open their sheet</button></div>`;
   }
   function paintDm() { ensureModal('m-dmchar-modal').innerHTML = dmBody(); }
   window.mDmOpen = function (id) { dmSel = id; dmAmt = ''; paintDm(); openModal('m-dmchar-modal'); };
@@ -101973,7 +101974,7 @@ VAULT_CHARS.detail = function (r) {
   const nm = _bgEsc(c.charName || id);
   return _vHead(r, r.glyph, this.groupColour(r.group), `Lv ${c.level || 1} ${_vCap(c.class || '')}${c.subclass ? ' · ' + c.subclass : ''}`) +
     `<div class="vt-pills" style="align-items:center"><span style="font-size:12px;color:var(--text3)">Campaign</span>${sel}${c.playerName ? `<span class="vt-pill">Player: ${_bgEsc(c.playerName)}</span>` : ''}${c.race ? `<span class="vt-pill">${_bgEsc(c.race)}</span>` : ''}${c.background ? `<span class="vt-pill">${_bgEsc(c.background)}</span>` : ''}</div>
-    <div class="vt-dfoot" style="border-top:none;flex-wrap:wrap"><button class="vt-give" data-k="${_bgEsc(id)}" onclick="dmLoadChar(this.dataset.k)">Open sheet as DM</button><button class="tbtn" data-k="${_bgEsc(id)}" onclick="previewCharacterSheet(this.dataset.k)">Preview</button><button class="tbtn" style="border-color:var(--amber);color:var(--amber)" data-k="${_bgEsc(id)}" data-n="${nm}" onclick="dmResetPIN(this.dataset.k,this.dataset.n)">Reset PIN</button></div>
+    <div class="vt-dfoot" style="border-top:none;flex-wrap:wrap"><button class="vt-give" data-k="${_bgEsc(id)}" onclick="dmLoadChar(this.dataset.k)">Open sheet as DM</button><button class="tbtn" data-k="${_bgEsc(id)}" onclick="previewCharacterSheet(this.dataset.k)">Preview</button><button class="tbtn" data-k="${_bgEsc(id)}" onclick="resEditOpen(this.dataset.k)">Feature uses</button><button class="tbtn" style="border-color:var(--amber);color:var(--amber)" data-k="${_bgEsc(id)}" data-n="${nm}" onclick="dmResetPIN(this.dataset.k,this.dataset.n)">Reset PIN</button></div>
     <div class="vt-dbody vt-charcard-slot" id="vt-charcard-slot" data-k="${_bgEsc(id)}" style="padding-top:4px"><div style="font-size:12px;color:var(--text3)">Loading the party card…</div></div>`;
 };
 function _vCharSlotFill() {
@@ -110942,6 +110943,115 @@ ${B}{${R} :is(.vt-shead,.vt-sfoot,.vt-dbk){display:none}}
 .shp-nocast{margin:0 0 12px;padding:10px 14px;border:1px solid var(--amber,var(--accent));border-radius:10px;font:500 14px/1.4 var(--font-ui);color:var(--text);background:var(--bg2)}
 html.m-ui .shp-r :is(select,input){min-height:44px;font-size:16px}html.m-ui .shp-b{min-height:44px}@media (max-width:480px){.shp-r label{flex:1 1 100%;justify-content:space-between}.shp-r label :is(select,input:not([type=number])){flex:1;min-width:0;max-width:65%}}`; document.head.appendChild(st);
   Object.assign(window, { shpGo, shpEnd, shpKeep, shpChange, shpLeft, shpTo, shpVitals: vit, shpDraw: draw });
+})();
+</script>
+<script>
+// ═══════════════════════════════════════════════════════════════════════
+// FEATURE USES, CHANGED BY THE DM (step 117, 28 Dec 2026)
+// The DM can give one character more or fewer uses of any class, subclass, species, feat or item feature, change when it
+// comes back, and add a note the player sees. Opened from the character in the DM's Library, or from their open sheet.
+// char._resEdit = { [resource id]: { add: +1, rec: 'long' | 'long1' | 'short' | 'dawn' | 'dusk' | 'none', note } }
+// `add` is on top of the normal number, so it still grows with level. A DM-owned field: the player's sheet never overwrites it.
+// ═══════════════════════════════════════════════════════════════════════
+(function () {
+  'use strict';
+  const $ = id => document.getElementById(id), esc = s => String(s ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+  const REC = [['long', 'Long Rest'], ['long1', 'Long Rest, and 1 on a Short Rest'], ['short', 'Short Rest'], ['dawn', 'Dawn'], ['dusk', 'Dusk'], ['none', 'By hand only']];
+  const edits = c => (c && c._resEdit) || {}, of = id => edits(typeof currentChar !== 'undefined' ? currentChar : null)[id];
+  const NOUSE = new Set(['display', 'modal-button', 'toggle']);
+  let raw = false;   // true while the editor asks for the normal numbers
+
+  // ── the numbers, everywhere they are read ──
+  function resEditMax(id, max) { const e = raw ? null : of(id), n = Number(max) || 0; return e && e.add && n > 0 ? Math.max(1, n + e.add) : max; }
+  const withRec = d => { const e = raw ? null : of(d && d.id); if (!e || !e.rec) return d; const o = { ...d, recovery: e.rec === 'long1' ? 'long' : e.rec, partialShortRest: e.rec === 'long1' }; delete o.srFrom; return o; };
+  { const _g = getResourceMax; window.getResourceMax = getResourceMax = function (def) { return resEditMax(def && def.id, _g.apply(this, arguments)); }; }
+  { const _w = getWildShapeUsesMax; window.getWildShapeUsesMax = getWildShapeUsesMax = function () { return resEditMax('wild_shape', _w.apply(this, arguments)); }; }
+  { const _b = buildAllResourceDefs; window.buildAllResourceDefs = buildAllResourceDefs = function () { return _b.apply(this, arguments).map(withRec); }; }
+  { const _r = renderResourceEntry; window.renderResourceEntry = renderResourceEntry = function (def, level, prof) {
+      const el = _r.call(this, withRec(def), level, prof); try {
+        const e = of(def.id); if (e && e.note) { const n = document.createElement('div'); n.className = 'rse-note'; n.textContent = e.note; el.appendChild(n); }
+        if (isDM && !window._previewMode && !NOUSE.has(def.type) && !(def.isCustom && !def._autoManaged && !def._builtin)) { const s = el.querySelector('.resource-header > span:last-child');
+          if (s) { const b = document.createElement('button'); b.type = 'button'; b.className = 'rse-pen'; b.title = `Change the uses of ${def.name} for this character (DM only)`; b.setAttribute('aria-label', b.title); b.textContent = '±'; b.onclick = ev => { ev.stopPropagation(); resEditOpen(currentChar.id, def.id); }; s.appendChild(b); } }
+      } catch (err) {} return el; }; }
+  { const _t = renderResourceTracker; window.renderResourceTracker = renderResourceTracker = function () { const o = _t.apply(this, arguments);
+      try { (window._pdfResourceRows || []).forEach((r, i, L) => { const e = of(r.id); if (e && e.rec) L[i] = { ...r, recovery: e.rec === 'long1' ? 'long' : e.rec, partial: e.rec === 'long1' }; }); } catch (e) {} return o; }; }
+  function redraw() { try { renderResourceTracker(); } catch (e) {} try { if (hasClass('druid')) renderWildShapeList(); } catch (e) {} try { window.mRefresh?.(); } catch (e) {} }
+  // the DM changed something while the player has the sheet open
+  { const _a = adoptDmOwnedFields; window.adoptDmOwnedFields = adoptDmOwnedFields = function () { const ch = _a.apply(this, arguments); if (ch && ch.includes('_resEdit')) setTimeout(() => { redraw(); toast('Your DM changed your feature uses', 'ok'); }, 0); return ch; }; }
+  { const _u = applyRemoteAdoptedUI; window.applyRemoteAdoptedUI = applyRemoteAdoptedUI = function (ch) { const o = _u.apply(this, arguments); if (ch && ch.includes('_resEdit')) redraw(); return o; }; }
+
+  // ── the editor ──
+  let Ed = null;
+  function listFor(c) {   // every limited feature this character has, with its normal number
+    const was = currentChar; raw = true;
+    try { currentChar = c; const seen = new Set(), hid = c._dmHiddenResources || {}, out = [];
+      buildAllResourceDefs().forEach(d => { if (!d || NOUSE.has(d.type) || hid[d.id]) return; const lv = d._resClass ? getClassLevelCount(d._resClass) : getLevel(), nm = String(d.name || d.label || d.id), k = nm.toLowerCase();
+        if (lv < (d.minLevel || 1) && d.minLevel !== 0) return; const max = Number(getResourceMax(d, lv, getProf())) || 0; if (max <= 0 || seen.has(k)) return; seen.add(k);
+        const r = String(d.recovery ?? 'long').toLowerCase().trim(), rec = /^(short|sr)/.test(r) ? 'short' : /^(long|lr)/.test(r) ? (d.partialShortRest ? 'long1' : 'long') : /^dawn/.test(r) ? 'dawn' : /^dusk/.test(r) ? 'dusk' : 'none';
+        out.push({ id: d.id, name: nm, max, rec, linked: !!d.linkedField }); });
+      return out;
+    } finally { currentChar = was; raw = false; }
+  }
+  function modal() {
+    let m = $('res-edit-modal'); if (m) return m;
+    m = document.createElement('div'); m.className = 'modal-overlay hidden'; m.id = 'res-edit-modal';
+    m.innerHTML = `<div class="modal" style="max-width:600px;width:100%"><div class="modal-title"><span id="rse-title"></span><button class="modal-close" onclick="resEditClose()" aria-label="Close">✕</button></div>
+      <p class="rse-p">Extra uses are added to the normal number, so they stay as the character levels up. The player sees the new number and any note you leave.</p><div id="rse-list"></div>
+      <div class="rse-foot"><span id="rse-status" role="status"></span><button class="tbtn" onclick="resEditClose()">Cancel</button><button class="btn-primary" id="rse-save" onclick="resEditSave()">Save</button></div></div>`;
+    document.body.appendChild(m); return m;
+  }
+  const status = (t, bad) => { const s = $('rse-status'); if (s) { s.textContent = t || ''; s.style.color = bad ? 'var(--red)' : 'var(--text2)'; } };
+  function row(r) {
+    const e = Ed.d[r.id] || {}, n = Math.max(1, r.max + (e.add || 0)), rec = e.rec || r.rec, opts = REC.filter(([k]) => !r.linked || /^(long|long1|short)$/.test(k) || k === r.rec), on = !!(e.add || e.rec || e.note), k = esc(r.id);
+    return `<div class="rse-row${on ? ' on' : ''}" data-id="${k}"><div class="rse-t"><b>${esc(r.name)}</b><span>${e.add ? `normally ${r.max}` : ''}</span></div>
+      <div class="rse-c"><div class="rse-step"><button type="button" data-act="-1" aria-label="One use fewer of ${esc(r.name)}"${n <= 1 ? ' disabled' : ''}>−</button><b aria-live="polite">${n}</b><button type="button" data-act="1" aria-label="One use more of ${esc(r.name)}">+</button></div>
+      <label><span>Comes back on</span><select data-f="rec">${opts.map(([v, t]) => `<option value="${v}"${v === rec ? ' selected' : ''}>${t}</option>`).join('')}</select></label>${on ? '<button type="button" class="tbtn" data-act="reset">Reset</button>' : ''}</div>
+      <label class="rse-n"><span>Note</span><input data-f="note" maxlength="200" value="${esc(e.note || '')}" placeholder="Optional, e.g. where it came from"></label></div>`;
+  }
+  const clean = d => { const o = {}; Object.entries(d).forEach(([id, e]) => { const x = {}; if (e.add) x.add = e.add; if (e.rec) x.rec = e.rec; if (e.note && e.note.trim()) x.note = e.note.trim(); if (Object.keys(x).length) o[id] = x; }); return o; };
+  const redrawRow = id => { const el = [...$('rse-list').children].find(x => x.dataset.id === id), r = Ed.L.find(x => x.id === id); if (el && r) el.outerHTML = row(r); };
+  async function resEditOpen(id, focusId) {
+    if (!isDM || !id) return; let c;
+    try { c = currentChar && currentChar.id === id ? JSON.parse(JSON.stringify(currentChar)) : (await GH.getFile(`${id}.json`)).content; } catch (e) { toast('Could not load that character: ' + e.message, 'error'); return; }
+    const m = modal(); Ed = { id, L: listFor(c), d: JSON.parse(JSON.stringify(c._resEdit || {})), was: JSON.stringify(clean(c._resEdit || {})), name: c.charName || id };
+    $('rse-title').textContent = `Feature uses: ${Ed.name}`; status('');
+    $('rse-list').innerHTML = Ed.L.length ? Ed.L.map(row).join('') : '<p class="rse-p">This character has no features with limited uses yet.</p>'; $('rse-save').disabled = !Ed.L.length;
+    const L = $('rse-list');
+    L.onclick = ev => { const b = ev.target.closest('[data-act]'); if (!b) return; const rid = b.closest('.rse-row').dataset.id, r = Ed.L.find(x => x.id === rid), e = Ed.d[rid] = Ed.d[rid] || {}, a = b.dataset.act;
+      if (a === 'reset') delete Ed.d[rid]; else e.add = Math.min(99, Math.max(1 - r.max, (e.add || 0) + +a)); redrawRow(rid); [...L.children].find(x => x.dataset.id === rid)?.querySelector(`[data-act="${a === 'reset' ? 1 : a}"]`)?.focus(); };
+    L.oninput = ev => { const f = ev.target.dataset.f; if (f !== 'note') return; const rid = ev.target.closest('.rse-row').dataset.id; (Ed.d[rid] = Ed.d[rid] || {}).note = ev.target.value; };
+    L.onchange = ev => { if (ev.target.dataset.f !== 'rec') return; const rid = ev.target.closest('.rse-row').dataset.id, r = Ed.L.find(x => x.id === rid), e = Ed.d[rid] = Ed.d[rid] || {}; if (ev.target.value === r.rec) delete e.rec; else e.rec = ev.target.value; redrawRow(rid); };
+    openModal('res-edit-modal', true);
+    if (focusId) setTimeout(() => { const el = [...L.children].find(x => x.dataset.id === focusId); if (el) { el.scrollIntoView({ block: 'center' }); el.querySelector('[data-act="1"]').focus(); } }, 60);
+  }
+  function resEditClose() { if (Ed && JSON.stringify(clean(Ed.d)) !== Ed.was && !confirm('Close without saving these changes?')) return; Ed = null; closeModal('res-edit-modal'); }
+  async function resEditSave() {
+    if (!Ed || Ed.busy) return; const E = Ed, out = clean(E.d), v = Object.keys(out).length ? out : undefined; E.busy = true; $('rse-save').disabled = true; status('Saving…');
+    try {
+      let res = null;
+      for (let i = 0; i < 3 && !res; i++) { const { content: c, sha } = await GH.getFile(`${E.id}.json`); if (v) c._resEdit = v; else delete c._resEdit;
+        try { res = await GH.putFile(`${E.id}.json`, c, sha); } catch (e) { if (i === 2 || !(e.status === 409 || e.status === 422)) throw e; } }   // the player saved in between: read again
+      syncOpenCharAfterDmWrite(E.id, { _resEdit: v }, res); if (currentChar && currentChar.id === E.id) redraw();
+      try { broadcastCharUpdate(E.id, '_resEdit'); } catch (e) {}
+      Ed = null; closeModal('res-edit-modal'); toast(`Feature uses saved for ${E.name}.`, 'ok');
+    } catch (e) { status('Not saved: ' + e.message, true); } finally { E.busy = false; const b = $('rse-save'); if (b) b.disabled = false; }
+  }
+
+  // ── a way in from the Features tab of an open sheet ──
+  { const _f = populateFeaturesTab; window.populateFeaturesTab = populateFeaturesTab = function () { const o = _f.apply(this, arguments);
+      try { const pg = $('page-features'); let b = $('rse-feat'); if (isDM && !window._previewMode && pg && currentChar) { if (!b) { b = document.createElement('div'); b.id = 'rse-feat'; b.innerHTML = '<button type="button" class="tbtn" onclick="resEditOpen(currentChar.id)">Change feature uses</button><span>DM only. Changes this character, not the class.</span>'; pg.prepend(b); } } else if (b) b.remove(); } catch (e) {} return o; }; }
+
+  const st = document.createElement('style'); st.textContent = `.rse-p{font:400 14px/1.45 var(--font-ui);color:var(--text2);margin:0 0 12px}.rse-row{padding:12px;margin:0 0 8px;border:1px solid var(--border);border-radius:10px;font-family:var(--font-ui)}.rse-row.on{border-color:var(--accent)}
+.rse-t{display:flex;justify-content:space-between;gap:10px;align-items:baseline;margin:0 0 8px}.rse-t b{font-size:15px;color:var(--text)}.rse-t span{font-size:13px;color:var(--text2)}.rse-c{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin:0 0 8px}
+.rse-step{display:flex;align-items:center;gap:4px}.rse-step b{min-width:36px;text-align:center;font-size:18px;color:var(--text)}.rse-step button{width:40px;height:40px;border:1px solid var(--border);border-radius:8px;background:var(--bg3);color:var(--text);font-size:18px;cursor:pointer}.rse-step button:disabled{opacity:.4;cursor:default}
+.rse-row label{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text2)}.rse-row label span{flex:none}.rse-row :is(select,input){min-height:40px;box-sizing:border-box;padding:4px 10px;border:1px solid var(--border);border-radius:8px;background:var(--bg3);color:var(--text);font:500 14px/1.2 var(--font-ui);min-width:0;max-width:100%}.rse-n input{flex:1}
+#res-edit-modal .modal{display:flex;flex-direction:column;max-height:88vh;max-height:88dvh;overflow:hidden;box-sizing:border-box}#rse-list{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain}.rse-foot{flex:none;display:flex;gap:8px;align-items:center;justify-content:flex-end;padding:12px 0 0;background:var(--panel)}#rse-status{margin-right:auto;font:500 13px/1.3 var(--font-ui)}.rse-foot .btn-primary{width:auto;margin:0}
+.rse-pen{min-width:26px;height:26px;padding:0 4px;border:1px solid var(--border);border-radius:6px;background:none;color:var(--accent);font:600 14px/1 var(--font-ui);cursor:pointer}.rse-note{font:400 12px/1.4 var(--font-ui);color:var(--text2);margin:4px 0 0;overflow-wrap:anywhere}
+#rse-feat{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;margin:0 0 12px}#rse-feat span{font:400 13px/1.4 var(--font-ui);color:var(--text2)}html.m-ui .rse-row :is(select,input){font-size:16px;min-height:44px}html.m-ui .rse-step button{width:44px;height:44px}html.m-ui .rse-pen{min-width:40px;height:40px}`; document.head.appendChild(st);
+  // campaign names stay as typed (the Library capitalises every group name)
+  st.textContent += '#vault-root[data-vtab="chars"] :is(.vt-gname,.vt-qk,.vt-onc,.vt-lbl,.vt-type){text-transform:none}';
+  if (typeof vaultDraw === 'function') { const _v = vaultDraw; window.vaultDraw = vaultDraw = function () { const r = $('vault-root'); if (r) r.dataset.vtab = _V.tab; return _v.apply(this, arguments); }; }
+  Object.assign(window, { resEditMax, resEditOpen, resEditClose, resEditSave });
 })();
 </script>
 <!-- the magic item list, last: it is the biggest single part of the page and nothing on the login screen needs it -->
