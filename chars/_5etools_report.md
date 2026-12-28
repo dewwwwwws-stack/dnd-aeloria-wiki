@@ -1,8 +1,8 @@
-# 5e.tools sync — 2026-12-21
+# 5e.tools sync — 2026-12-28
 
 **5 magic items, 0 gear, 0 valuables, 0 mounts/vehicles, 0 weapons, 0 armour** on top of the sheet as last built.
 
-From: 5etools-src 01b77a4 2026-12-05, homebrew cc3fb85 2026-12-20, unearthed-arcana 1b8d635 2026-12-10
+From: 5etools-src 0f39b69 2026-12-25, homebrew 3dab1a7 2026-12-25, unearthed-arcana 1b8d635 2026-12-10
 
 ## What changed
 
@@ -10,11 +10,11 @@ Nothing new since the last sync.
 
 ## Bestiary
 
-5,397 creatures from 151 books. Nothing changed since the last sync.
+5,475 creatures from 152 books. Changed books: ABH, AU, AUD, BndD-2609, BndD-2610, BndD-2611, CoA, FRAiF, IDRotF, JttRC, MM'25, MTF, PL, RHW, SKT, WDMM, WoW, WttHC
 
 ## Homebrew
 
-1,593 homebrew books are listed on Vault > Sources (names and what each has, no contents). Contents are stored for the 25 you approved: Bnd, BndD, BndD-2605, BndD-2606, BndD-2607, BndD-2608, BndD-2609, BndD-2610, BndD-2611, BndD-2612, BndMBG3, BndMDL, BndMEE, BndMUD, CBT, DoDk, Homebrew, MoDk, OSW:HAP, TDCSR, TGS1'24, TGS2, TGS3, TGS4, TGS5.
+1,596 homebrew books are listed on Vault > Sources (names and what each has, no contents). Contents are stored for the 25 you approved or that characters still use (AE): Bnd, BndD, BndD-2605, BndD-2606, BndD-2607, BndD-2608, BndD-2609, BndD-2610, BndD-2611, BndD-2612, BndMBG3, BndMDL, BndMEE, BndMUD, CBT, DoDk, Homebrew, MoDk, OSW:HAP, TDCSR, TGS1'24, TGS2, TGS3, TGS4, TGS5.
 
 ## New for the sheet
 
