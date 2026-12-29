@@ -110093,7 +110093,7 @@ html.m-ui ${N} #page-features .panel table{display:block;max-width:100%;overflow
     const bg = c.background === 'custom' ? c.customBackground?.name : (typeof PHB_BACKGROUNDS !== 'undefined' && PHB_BACKGROUNDS[c.background]?.name) || c.customBackground?.name || c.background, sz = typeof getBaseCreatureSizeFor === 'function' ? getBaseCreatureSizeFor(c) : c.sizeOverride || '', kind = $('ci-creature-type')?.textContent.trim() || '';
     const facts = [['Species', race || 'No species yet'], [rc?.subraces ? 'Lineage' : '', sub], ['Background', bg && bg === bg.toLowerCase() ? bg.replace(/_/g, ' ').replace(/(^|[\s-])[a-z]/g, x => x.toUpperCase()) : bg], ['Size and type', [sz, kind].filter(Boolean).join(' ')], ['Alignment', c.alignment]].filter(f => f[0] && f[1]);
     const url = String(c.tokenUrl || '').trim(), ed = d.open && !!document.querySelector('#page-main.active'), plain = h => h.replace(/<\/(b|em|span)>/g, ' ').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
-    const t = `<button type="button" class="ui-id-p" onclick="uiEdit()" aria-label="Edit character details" title="Edit character details"${url ? ` style="background-image:url('${E(url.replace(/[\\\n]/g, '').replace(/'/g, '%27'))}')"` : ''}>${url ? '' : '\u2694'}</button><div class="ui-id-n"><div class="ui-id-t" title="${plain(cls)}"><strong>${E(c.charName || 'No name yet')}</strong>${cls}</div><div class="ui-id-f" title="${E(facts.map(f => f[0] + ': ' + f[1]).join('\n'))}">${facts.map(f => `<span>${E(f[1])}</span>`).join('')}</div></div>${window._previewMode ? '' : `<div class="ui-id-b"><button type="button" class="tbtn" onclick="uiEdit()" aria-expanded="${ed}">${ed ? 'Done' : 'Edit'}</button><button type="button" class="tbtn" onclick="openLevelPlanModal()" title="Which class each of your levels was taken in">Level Plan</button>${typeof openLevelPlanner === 'function' ? '<button type="button" class="tbtn" onclick="openLevelPlanner()" title="Plan future levels">Plan <span class="w">future </span>levels</button>' : ''}</div>`}`;
+    const t = `<button type="button" class="ui-id-p" onclick="uiEdit()" aria-label="Edit character details" title="Edit character details"${url ? ` style="background-image:url('${E(url.replace(/[\\\n]/g, '').replace(/'/g, '%27'))}')"` : ''}>${url ? '' : '\u2694'}</button><div class="ui-id-n"><div class="ui-id-t" title="${plain(cls)}"><strong>${E(c.charName || 'No name yet')}</strong>${cls}</div><div class="ui-id-f" title="${E(facts.map(f => f[0] + ': ' + f[1]).join('\n'))}">${facts.map(f => `<span>${E(f[1])}</span>`).join('')}</div></div>${window._previewMode ? '' : `<div class="ui-id-b"><button type="button" class="tbtn" onclick="uiEdit()" aria-expanded="${ed}">${ed ? 'Done' : 'Edit'}</button><button type="button" class="tbtn" onclick="openLevelPlanModal()" title="What each level gives you, and what you'll take next">Level Plan</button></div>`}`;
     const top = $('topbar'); let l = $('ui-id'); if (!l) { l = document.createElement('div'); l.id = 'ui-id'; top.insertBefore(l, $('cal-date-chip')); } if (l._h !== t) l.innerHTML = l._h = t; document.body.classList.add('ui-idon');
   }
   function measure() { const C = $('ui-cols'), h = $('content'); if (!C || !h) return; const w = h.clientWidth - 40; C.dataset.w = w >= 1020 ? 3 : w >= 640 ? 2 : 1; }
@@ -111781,6 +111781,42 @@ ${R} .lp-detail{padding:14px 14px 40px}${R} .lp-nav .tbtn{min-height:44px;paddin
   { const _e = lpSandboxExit; lpSandboxExit = function (quick) { const r = _e.apply(this, arguments); if (!LP.sb && !quick && wait.length) { const w = wait.splice(0), id = currentChar && currentChar.id;
       setTimeout(() => { if (!currentChar || currentChar.id !== id || LP.sb) return; w.filter(x => x[0] === 'atlas').forEach(x => { try { applyAtlasChange(...x[1]); } catch (e) {} });
         const told = w.filter(x => x[0] === 'file' && x[1][1]).pop(); if (w.some(x => x[0] !== 'atlas')) handleRemoteCharUpdate('full', told ? told[1][1] : null); }, 0); } return r; }; window.lpSandboxExit = lpSandboxExit; }
+})();
+</script>
+<script>
+// ═══════════════════════════════════════════════════════════════════════
+// ONE LEVEL PLAN (step 126, 29 Dec 2026)
+// The planner is the only Level Plan: levels already taken can have their class changed there too (what the old Level Plan window
+// was for), later levels are planned. The old window is kept for Quick Start alone, which fills it in for a character with no levels yet.
+// ═══════════════════════════════════════════════════════════════════════
+(function () {
+  'use strict';
+  if (typeof openLevelPlanner !== 'function' || typeof _lpReached !== 'function') return;
+  const E = _lpE, lc = s => String(s || '').toLowerCase(), quick = () => typeof _qsActive !== 'undefined' && _qsActive;
+  { const _o = openLevelPlanModal; openLevelPlanModal = function () {
+      if (quick()) return _o.apply(this, arguments);
+      if (typeof _simBlocked === 'function' && _simBlocked('gain levels')) return;
+      try { migrateToMulticlass(); } catch (e) {} openLevelPlanner(); };
+    window.openLevelPlanModal = window.openLevelPlan = openLevelPlanModal; }
+  document.querySelectorAll('button[data-lp]').forEach(b => { if (/Plan future levels/.test(b.textContent)) b.remove(); });
+
+  { const _r = _lpReached; _lpReached = function (L) {
+      const h = _r.apply(this, arguments), cls = _lpClassAt(L); if (window._previewMode) return h;
+      const keys = (typeof vaultClassKeys === 'function' ? vaultClassKeys(cls) : Object.keys(PHB_CLASSES)).slice().sort((a, b) => _lpClsName(a).localeCompare(_lpClsName(b)));
+      const o = keys.map(k => { let no = ''; if (L > 1 && k !== cls) { try { const q = meetsMulticlassReq(k); if (!q.ok) no = q.reason; } catch (e) {} } return `<option value="${E(k)}"${k === cls ? ' selected' : ''}${no ? ' disabled' : ''}>${E(_lpClsName(k))}${no ? ' (' + E(no) + ')' : ''}</option>`; }).join('');
+      return h + `<details class="lp-sec lp-fold" data-k="class"${LP.openF && LP.openF.has('class') ? ' open' : ''}><summary class="lp-sh"><b>Class for this level</b><span class="lp-dim">${E(_lpClsName(cls))}. Change it if it was taken in another class</span></summary>
+        <div class="lp-row"><select class="info-input lp-sel" aria-label="Class for this level" onchange="lpTakeClass(${L},this.value)">${o}</select></div><div class="lp-dim lp-pad">You already have this level, so this changes your character straight away.${L === 1 ? ' Level 1 is your starting class.' : ''}</div></details>`; }; window._lpReached = _lpReached; }
+
+  // the class of a level already taken
+  window.lpTakeClass = function (L, cls) {
+    lpSandboxExit(); const c = currentChar, cur = getLevel(), was = _lpClassAt(L); if (!c || L > cur || !cls || cls === was) { lpRender(); return; }
+    const n = l => Array.from({ length: cur }, (_, i) => _lpClassAt(i + 1)).filter(x => x === l).length;
+    if (!confirm(`Change level ${L} from ${_lpClsName(was)} to ${_lpClsName(cls)}?\n\nYour character changes now: ${_lpClsName(was)} ${n(was)} becomes ${n(was) - 1 ? _lpClsName(was) + ' ' + (n(was) - 1) : 'no ' + _lpClsName(was) + ' levels'}, and ${_lpClsName(cls)} becomes ${n(cls) + 1}.`)) { lpRender(); return; }
+    const own = k => ((c.classes || []).find(e => lc(e.class) === k) || {}).class || k, d = {};
+    for (let l = 1; l <= cur; l++) d[l] = own(l === L ? cls : _lpClassAt(l));
+    _levelPlanDraft = d; applyLevelPlan(); if (document.getElementById('lp-root')) lpRender();
+  };
+  { const _r = lpRender; lpRender = function () { const x = _r.apply(this, arguments), t = document.querySelector('#lp-root .lp-top > .lp-dim'); if (t) t.textContent = `Level ${_lpWithReal(getLevel)} now. Later levels are a plan, added to your sheet when you reach them.`; return x; }; window.lpRender = lpRender; }
 })();
 </script>
 <!-- the magic item list, last: it is the biggest single part of the page and nothing on the login screen needs it -->
