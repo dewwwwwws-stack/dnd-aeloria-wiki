@@ -111800,7 +111800,7 @@ ${R} .lp-detail{padding:14px 14px 40px}${R} .lp-nav .tbtn{min-height:44px;paddin
     peer: 'p-' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36),
     session: null, channelName: '', ch: null, pc: null, dc: null, charId: '',
     look: { window: false },
-    scene: null, tiles: new Map(), seen: null, tokens: [], mine: new Set(), fx: [], art: new Map(), parts: new Map(), files: new Map(), media: new Map(), shown: new Map(), mapVideo: null, roof: new Map(), weather: null, drops: [], turns: null, rolls: [],
+    scene: null, tiles: new Map(), seen: null, tokens: [], mine: new Set(), fx: [], art: new Map(), round: new Map(), parts: new Map(), files: new Map(), media: new Map(), shown: new Map(), mapVideo: null, roof: new Map(), weather: null, drops: [], turns: null, rolls: [],
     cam: null, canvas: null, presses: new Map(), drag: null, actions: [], actWhy: '', aiming: null, hover: null,
     helloAt: 0, lastDm: 0, checkTimer: 0, noteTimer: 0, typedCode: '', queued: false
   };
@@ -111932,10 +111932,14 @@ ${R} .lp-detail{padding:14px 14px 40px}${R} .lp-nav .tbtn{min-height:44px;paddin
       case 'seen':
         if (!TL.scene || d.key !== TL.scene.key) return;
         {
+          TL.seenWas = TL.seen && TL.scene && d.key === TL.scene.key ? TL.seen : null;
           const seen = TL.seen = { all: !!d.all, none: !!d.none, img: null, glow: null, flick: Array.isArray(d.flick) ? d.flick : [] };
           if (seen.flick.length) animate();
-          if (d.d) { const img = new Image(); img.onload = () => { if (TL.seen === seen) { seen.img = img; draw(); } }; img.src = d.d; }
-          if (d.glow) { const img = new Image(); img.onload = () => { if (TL.seen === seen) { seen.glow = img; draw(); } }; img.src = d.glow; }
+          if (d.d) pictureOf(d.d).then((img) => { if (img && TL.seen === seen) { seen.img = img; seen.dark = darkOf(img); draw(); } });
+          if (d.glow) pictureOf(d.glow).then((img) => { if (img && TL.seen === seen) { seen.glow = img; draw(); } });
+          // (the last darkness stays until this one is ready, so nothing flashes)
+          if (d.d && TL.seenWas && TL.seenWas.dark) seen.dark = TL.seenWas.dark;
+          if (d.glow && TL.seenWas && TL.seenWas.glow) seen.glow = TL.seenWas.glow;
         }
         return draw();
       case 'tokens':
@@ -111971,6 +111975,22 @@ ${R} .lp-detail{padding:14px 14px 40px}${R} .lp-nav .tbtn{min-height:44px;paddin
     }
   }
   /** Something sent in pieces (a tile, a token's art): put back together, then taken. */
+  /** A picture from a data address, decoded off the main thread and ready to draw fast. */
+  function pictureOf(data) {
+    const viaImage = () => new Promise((res) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = data; });
+    if (typeof createImageBitmap !== 'function') return viaImage();
+    return fetch(data).then((r) => r.blob()).then((b) => createImageBitmap(b)).catch(viaImage);
+  }
+  /** A token's art cut round once (not every frame), at a size that stays sharp. */
+  function roundArt(img) {
+    const n = 256, c = document.createElement('canvas'); c.width = c.height = n;
+    const g = c.getContext('2d');
+    g.beginPath(); g.arc(n / 2, n / 2, n / 2, 0, Math.PI * 2); g.clip();
+    const k = Math.max(n / img.width, n / img.height);
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(img, n / 2 - img.width * k / 2, n / 2 - img.height * k / 2, img.width * k, img.height * k);
+    return c;
+  }
   function part(d) {
     let p = TL.parts.get(d.id);
     if (!p) { p = { n: d.n, got: 0, bits: new Array(d.n) }; TL.parts.set(d.id, p); }
@@ -111980,13 +112000,13 @@ ${R} .lp-detail{padding:14px 14px 40px}${R} .lp-nav .tbtn{min-height:44px;paddin
     TL.parts.delete(d.id);
     const data = p.bits.join('');
     if (p.as === 'tile') gotTile(p.meta, data);
-    else if (p.as === 'art') { const img = new Image(); img.onload = () => { TL.art.set(p.meta.k, img); draw(); }; img.src = data; }
+    else if (p.as === 'art') pictureOf(data).then((img) => { if (img) { TL.art.set(p.meta.k, img); TL.round.set(p.meta.k, roundArt(img)); draw(); } });
     else if (p.as === 'file') gotFile(p.meta, data);
     else if (p.as === 'rtile') {
       if (!TL.scene || p.meta.key !== TL.scene.key) return;
       const k = `${p.meta.i},${p.meta.j}`;
       if (p.meta.empty || !data) { TL.roof.delete(k); draw(); return; }
-      const img = new Image(); img.onload = () => { const old = TL.roof.get(k); if (!old || old.v <= p.meta.v) TL.roof.set(k, { img, v: p.meta.v, i: p.meta.i, j: p.meta.j }); draw(); }; img.src = data;
+      pictureOf(data).then((img) => { if (!img || !TL.scene || p.meta.key !== TL.scene.key) return; const old = TL.roof.get(k); if (!old || old.v <= p.meta.v) TL.roof.set(k, { img, v: p.meta.v, i: p.meta.i, j: p.meta.j }); draw(); });
     }
     else if (p.as === 'seen') { try { heard({ t: 'seen', ...p.meta, ...JSON.parse(data) }); } catch (e) { /* torn */ } }
   }
@@ -112004,13 +112024,12 @@ ${R} .lp-detail{padding:14px 14px 40px}${R} .lp-nav .tbtn{min-height:44px;paddin
   }
   function gotTile(m, data) {
     if (!TL.scene || m.key !== TL.scene.key) return;
-    const img = new Image();
-    img.onload = () => {
+    pictureOf(data).then((img) => {
+      if (!img || !TL.scene || m.key !== TL.scene.key) return;
       const k = `${m.i},${m.j}`, old = TL.tiles.get(k);
       if (!old || old.v <= m.v) TL.tiles.set(k, { img, v: m.v, i: m.i, j: m.j });
       draw();
-    };
-    img.src = data;
+    });
   }
 
   // ----- The view: the laptop's own camera over the map -----
@@ -112135,7 +112154,9 @@ ${R} .lp-detail{padding:14px 14px 40px}${R} .lp-nav .tbtn{min-height:44px;paddin
     const step = () => {
       const moving = (TL.mapVideo && TL.scene && TL.scene.video) || [...TL.media.values()].some((m) => m.video && !m.ended) || TL.gliding || !!TL.weather || !!(TL.seen && TL.seen.flick && TL.seen.flick.length);
       if (!moving || document.visibilityState !== 'visible') { TL.animating = false; if (moving) setTimeout(animate, 500); return; }
-      paint();
+      // (gliding tokens, a moving map or a dragged token at full speed; only weather or flickering lights: 30 a second)
+      const busy = TL.gliding || TL.drag || (TL.mapVideo && TL.scene && TL.scene.video) || [...TL.media.values()].some((m) => m.video && !m.ended);
+      if (busy || !TL.painted || performance.now() - TL.painted > 30) paint();
       requestAnimationFrame(step);
     };
     requestAnimationFrame(step);
@@ -112295,11 +112316,12 @@ ${R} .lp-detail{padding:14px 14px 40px}${R} .lp-nav .tbtn{min-height:44px;paddin
   }
 
   // ----- Drawing -----
-  function draw() { if (TL.queued) return; TL.queued = true; requestAnimationFrame(() => { TL.queued = false; paint(); }); }
+  function draw() { if (TL.queued) return; TL.queued = true; requestAnimationFrame(() => { TL.queued = false; if (!TL.painted || performance.now() - TL.painted > 4) paint(); }); }
   function paint() {
     const c = TL.canvas; const r = box();
     if (!c || !r || !r.width) return;
-    const dpr = window.devicePixelRatio || 1;
+    const dpr = Math.min(1.5, window.devicePixelRatio || 1);
+    TL.painted = performance.now();
     const W = Math.round(r.width * dpr), H = Math.round(r.height * dpr);
     if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
     const g = c.getContext('2d');
@@ -112310,18 +112332,21 @@ ${R} .lp-detail{padding:14px 14px 40px}${R} .lp-nav .tbtn{min-height:44px;paddin
     const z = TL.cam.z * dpr;
     const world = () => g.setTransform(z, 0, 0, z, W / 2 - TL.cam.x * z, H / 2 - TL.cam.y * z);
     world();
-    g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
+    g.imageSmoothingEnabled = true;
     // the map, tile by tile (a tile not here yet: dark)
     g.fillStyle = '#09090b'; g.fillRect(s.ox, s.oy, s.w, s.h);
     const wpp = 1 / s.k;
     // (only the tiles in view: a big map has many)
     const v0 = toWorld(r.left, r.top), v1 = toWorld(r.right, r.bottom), ts = s.tile * wpp;
+    // (finer smoothing only when the map is shrunk a lot; it costs a laptop dearly and shows only then)
+    g.imageSmoothingQuality = z * wpp < 0.6 ? 'medium' : 'low';
     for (const t of TL.tiles.values()) {
       const x = s.ox + t.i * ts, y = s.oy + t.j * ts;
       if (x > v1.x || y > v1.y || x + ts < v0.x || y + ts < v0.y) continue;
       g.drawImage(t.img, x, y, t.img.width * wpp, t.img.height * wpp);
     }
     // a moving map: its live picture over the still one
+    g.imageSmoothingQuality = 'low';
     const mv = TL.mapVideo;
     if (s.video && mv && mv.videoWidth && mv.readyState >= 2) g.drawImage(mv, s.ox, s.oy, s.w, s.h);
     // the grid
@@ -112353,14 +112378,10 @@ ${R} .lp-detail{padding:14px 14px 40px}${R} .lp-nav .tbtn{min-height:44px;paddin
     if (TL.weather) weather(g, z, v0, v1);
     // where the party doesn't see now: dimmed, as the TV dims it (over tokens too: those are only the ones players are shown)
     if (TL.seen && !TL.seen.all) {
-      const o = TL.over || (TL.over = document.createElement('canvas'));
-      if (o.width !== W || o.height !== H) { o.width = W; o.height = H; }
-      const og = o.getContext('2d');
-      og.setTransform(1, 0, 0, 1, 0, 0); og.clearRect(0, 0, W, H);
-      og.setTransform(z, 0, 0, z, W / 2 - TL.cam.x * z, H / 2 - TL.cam.y * z);
-      og.fillStyle = TL.seen.none ? 'rgba(0,0,0,1)' : 'rgba(0,0,0,0.5)'; og.fillRect(s.ox, s.oy, s.w, s.h);
-      if (TL.seen.img) { og.imageSmoothingEnabled = true; og.globalCompositeOperation = 'destination-out'; og.drawImage(TL.seen.img, s.ox, s.oy, s.w, s.h); og.globalCompositeOperation = 'source-over'; }
-      g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(o, 0, 0); g.restore();
+      g.imageSmoothingEnabled = true;
+      if (TL.seen.none) { g.fillStyle = '#000'; g.fillRect(s.ox, s.oy, s.w, s.h); }
+      else if (TL.seen.dark) g.drawImage(TL.seen.dark, s.ox, s.oy, s.w, s.h);
+      else { g.fillStyle = 'rgba(0,0,0,0.5)'; g.fillRect(s.ox, s.oy, s.w, s.h); }
     }
     // the lights' colours where they shine
     if (TL.seen && TL.seen.glow) {
@@ -112373,6 +112394,14 @@ ${R} .lp-detail{padding:14px 14px 40px}${R} .lp-nav .tbtn{min-height:44px;paddin
       if (t) { g.globalAlpha = 0.7; token(g, { ...t, x: TL.drag.at.x, y: TL.drag.at.y }, z); g.globalAlpha = 1; }
     }
     if (TL.aiming) aimShape(g, z);
+  }
+  /** Where the party doesn't see, as a picture: dimmed by half, made once for each new sight (not every frame). */
+  function darkOf(img) {
+    const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+    const g = c.getContext('2d');
+    g.fillStyle = 'rgba(0,0,0,0.5)'; g.fillRect(0, 0, c.width, c.height);
+    g.globalCompositeOperation = 'destination-out'; g.drawImage(img, 0, 0);
+    return c;
   }
   function hexGrid(g, gr, x0, y0, x1, y1) {
     const sz = gr.size, flat = gr.type === 'hex-horizontal';
@@ -112393,16 +112422,12 @@ ${R} .lp-detail{padding:14px 14px 40px}${R} .lp-nav .tbtn{min-height:44px;paddin
   }
   function token(g, t, z) {
     const r = (t.s || 1) * (TL.cell || 70) / 2;
-    const art = t.a ? TL.art.get(t.a) : null;
+    const art = t.a ? TL.round.get(t.a) : null;
     g.save();
-    g.beginPath(); g.arc(t.x, t.y, r, 0, Math.PI * 2);
     if (art) {
-      g.save(); g.clip();
-      const k = Math.max(2 * r / art.width, 2 * r / art.height);
-      if (t.o) { g.translate(t.x, t.y); g.rotate(t.o * Math.PI / 180); g.drawImage(art, -art.width * k / 2, -art.height * k / 2, art.width * k, art.height * k); }
-      else g.drawImage(art, t.x - art.width * k / 2, t.y - art.height * k / 2, art.width * k, art.height * k);
-      g.restore();
-    } else { g.fillStyle = '#555'; g.fill(); }
+      if (t.o) { g.save(); g.translate(t.x, t.y); g.rotate(t.o * Math.PI / 180); g.drawImage(art, -r, -r, 2 * r, 2 * r); g.restore(); }
+      else g.drawImage(art, t.x - r, t.y - r, 2 * r, 2 * r);
+    } else { g.beginPath(); g.arc(t.x, t.y, r, 0, Math.PI * 2); g.fillStyle = '#555'; g.fill(); }
     if (t.r || TL.mine.has(t.id)) { g.lineWidth = Math.max(2 / z, r * 0.08); g.strokeStyle = t.r || '#e8c36a'; g.beginPath(); g.arc(t.x, t.y, r, 0, Math.PI * 2); g.stroke(); }
     if (TL.mine.has(t.id)) { g.lineWidth = 2 / z; g.setLineDash([6 / z, 4 / z]); g.strokeStyle = '#ffffffcc'; g.beginPath(); g.arc(t.x, t.y, r + 4 / z, 0, Math.PI * 2); g.stroke(); g.setLineDash([]); }
     if (t.n && TL.cam.z * r > 10) {
@@ -112626,7 +112651,7 @@ ${R} .lp-detail{padding:14px 14px 40px}${R} .lp-nav .tbtn{min-height:44px;paddin
       if (press.mode === 'drag') {
         const w = toWorld(e.clientX, e.clientY);
         if (TL.drag && TL.drag.id === press.id) { TL.drag.at = { x: w.x + press.grab.x, y: w.y + press.grab.y }; draw(); }
-        const now = performance.now(); if (now - last < 16) return; last = now;
+        const now = performance.now(); if (now - last < 33) return; last = now;
         send({ t: 'move', id: press.id, x: w.x, y: w.y });
       }
     });
