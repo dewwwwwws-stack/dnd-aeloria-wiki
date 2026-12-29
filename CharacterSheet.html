@@ -112033,8 +112033,42 @@ ${R} .lp-hpl{display:inline-flex;align-items:center;gap:8px;font-size:14px;color
     if (live && s.channel !== TL.channelName) { leave(); join(s.channel); }
     if (!live && TL.ch && Date.now() - TL.lastDm > 20000) { leave(); sub('The DM hasn\'t started the table.'); }
     if (!live && !TL.ch) sub('The DM hasn\'t started the table.');
-    if (live && TL.ch && !TL.pc && TL.lastDm && Date.now() - TL.lastDm > 60000) sub('The DM\'s table isn\'t answering. Is Obsidian open?');
-    if (live && TL.ch && !TL.pc && !TL.lastDm && TL.joinedAt && Date.now() - TL.joinedAt > 30000) sub('The DM\'s table isn\'t answering. Is Obsidian open?');
+    if (live && TL.ch && !TL.pc && !TL.relay && TL.lastDm && Date.now() - TL.lastDm > 60000) sub('The DM\'s table isn\'t answering. Is Obsidian open?');
+    if (live && TL.ch && !TL.pc && !TL.relay && !TL.lastDm && TL.joinedAt && Date.now() - TL.joinedAt > 30000) sub('The DM\'s table isn\'t answering. Is Obsidian open?');
+  }
+
+  // ----- Through the internet, when no direct link can be made -----
+  const COALESCE = /^\{"t":"(move|ping|actions\?)"/;
+  function b64ToBuf(b) { const s2 = atob(b), u = new Uint8Array(s2.length); for (let i = 0; i < s2.length; i++) u[i] = s2.charCodeAt(i); return u.buffer; }
+  /** The link through Supabase: the laptop's own topic, what's waiting packed into a message a few times a second. */
+  function makeRelay(topic) {
+    const sb = getSupabaseClient();
+    const r = { q: [], joined: false, closed: false, get readyState() { return r.closed ? 'closed' : r.joined ? 'open' : 'connecting'; } };
+    const ch = r.ch = sb.channel(topic, { config: { broadcast: { self: false } } });
+    ch.on('broadcast', { event: 'r' }, ({ payload }) => {
+      for (const it of (payload && payload.i) || []) {
+        if (typeof it === 'string') { let d; try { d = JSON.parse(it); } catch (x) { continue; } heard(d); }
+        else if (it && typeof it.b === 'string') gotBytes(b64ToBuf(it.b));
+      }
+    });
+    ch.subscribe((status) => { r.joined = status === 'SUBSCRIBED'; if (r.joined) sub('Live, through the internet (slower: the DM\'s computer couldn\'t be reached directly on this network).'); });
+    r.send = (text) => {
+      if (r.closed) return;
+      const m = COALESCE.exec(text);
+      if (m) { const i = r.q.findIndex((e) => e.k === m[1]); if (i >= 0) r.q.splice(i, 1); }
+      r.q.push({ k: m ? m[1] : '', v: text });
+    };
+    r.timer = setInterval(() => {
+      if (!r.q.length || !r.joined) return;
+      const out = r.q.splice(0, 40).map((e) => e.v);
+      ch.send({ type: 'broadcast', event: 'r', payload: { i: out } });
+    }, 333);
+    r.close = () => { r.closed = true; clearInterval(r.timer); try { sb.removeChannel(ch); } catch (e) {} };
+    return r;
+  }
+  /** Pictures come as raw bytes: a little header, then the bytes. */
+  function gotBytes(buf) {
+    try { const n = new DataView(buf).getUint32(0); const d = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n))); d.b = new Uint8Array(buf, 4 + n); heard(d); } catch (x) { /* torn */ }
   }
 
   // ----- The live channel and the connection -----
@@ -112045,10 +112079,18 @@ ${R} .lp-hpl{display:inline-flex;align-items:center;gap:8px;font-size:14px;color
     TL.channelName = name; TL.joinedAt = Date.now();
     const ch = TL.ch = sb.channel(name, { config: { broadcast: { self: false } } });
     const mine = (p) => p && p.to === TL.peer;
-    ch.on('broadcast', { event: 'dm_here' }, () => { TL.lastDm = Date.now(); if (!TL.pc || ['failed', 'closed'].includes(TL.pc.connectionState)) hello(); });
+    ch.on('broadcast', { event: 'dm_here' }, () => { TL.lastDm = Date.now(); if (!TL.relay && (!TL.pc || ['failed', 'closed'].includes(TL.pc.connectionState))) hello(); });
     ch.on('broadcast', { event: 'offer' }, ({ payload }) => { if (mine(payload)) answer(payload.sdp, payload.ice); });
     ch.on('broadcast', { event: 'ice' }, ({ payload }) => { if (mine(payload) && TL.pc && payload.c) TL.pc.addIceCandidate(payload.c).catch(() => {}); });
     ch.on('broadcast', { event: 'refused' }, ({ payload }) => { if (mine(payload)) heard({ t: 'refused', ...payload }); });
+    ch.on('broadcast', { event: 'relay' }, ({ payload }) => {
+      if (!mine(payload)) return;
+      try { TL.pc && TL.pc.close(); } catch (e) {}
+      TL.pc = null; TL.parts.clear();
+      if (TL.relay) TL.relay.close();
+      TL.relay = makeRelay(`${TL.channelName}-r-${TL.peer}`); TL.dc = TL.relay;
+      sub('Connecting through the internet…');
+    });
     ch.on('broadcast', { event: 'closed' }, ({ payload }) => { if (mine(payload)) { dropPc(); setTimeout(hello, 1500); } });
     ch.on('broadcast', { event: 'end' }, () => { dropPc(); sub('The DM stopped the table.'); TL.lastDm = 0; gotScene({ key: '' }); shade('The DM stopped the table.'); TL.turns = null; TL.weather = null; drawActions(); });
     ch.subscribe((status) => {
@@ -112078,10 +112120,7 @@ ${R} .lp-hpl{display:inline-flex;align-items:center;gap:8px;font-size:14px;color
       TL.dc = e.channel; TL.dc.binaryType = 'arraybuffer';
       TL.dc.onmessage = (m) => {
         // (pictures come as raw bytes: a little header, then the bytes)
-        if (m.data instanceof ArrayBuffer) {
-          try { const n = new DataView(m.data).getUint32(0); const d = JSON.parse(new TextDecoder().decode(new Uint8Array(m.data, 4, n))); d.b = new Uint8Array(m.data, 4 + n); heard(d); } catch (x) { /* torn */ }
-          return;
-        }
+        if (m.data instanceof ArrayBuffer) { gotBytes(m.data); return; }
         let d; try { d = JSON.parse(m.data); } catch (x) { return; } heard(d);
       };
     };
@@ -112089,7 +112128,8 @@ ${R} .lp-hpl{display:inline-flex;align-items:center;gap:8px;font-size:14px;color
       const s = pc.connectionState;
       if (s === 'connected') sub('Live. Drag your token to move it; drag the map to look around, scroll or pinch to zoom.');
       else if (s === 'connecting') sub('Connecting to the DM…');
-      else if (s === 'failed') { sub('Couldn\'t reach the DM\'s computer. Trying again…'); dropPc(); setTimeout(hello, 3000); }
+      // (the DM's computer then links through the internet instead: it says so)
+      else if (s === 'failed') sub('Couldn\'t reach the DM\'s computer directly. Trying through the internet…');
       else if (s === 'disconnected') {
         sub('Connection to the DM interrupted…');
         // (a connection that doesn't come back by itself, after a lid was shut or the Wi-Fi changed: made again)
@@ -113178,6 +113218,7 @@ ${R} .lp-hpl{display:inline-flex;align-items:center;gap:8px;font-size:14px;color
   function dropPc() {
     TL.actions = []; TL.actWhy = ''; endAim(); drawActions();
     try { TL.pc && TL.pc.close(); } catch (e) {}
+    if (TL.relay) { TL.relay.close(); TL.relay = null; }
     TL.pc = null; TL.dc = null; TL.parts.clear();
   }
   function leave() {
