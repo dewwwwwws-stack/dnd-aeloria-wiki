@@ -4152,7 +4152,7 @@ body.preview-readonly #mi-detail-edit-row * {
       <div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap">
         <div style="font-family:var(--font-heading);font-size:18px;color:var(--text);letter-spacing:1px">Table</div>
         <div id="tl-sub" style="font-family:var(--font-ui);font-size:11px;color:var(--text3)">Looking for the table…</div>
-        <span style="margin-left:auto;display:flex;gap:6px"><button class="tbtn" id="tl-me" title="Centre the view on your token">◎ Find me</button><button class="tbtn" id="tl-fit" title="See the whole map">▢ Whole map</button><button class="tbtn" id="tl-full">⛶ Full screen</button></span>
+        <span style="margin-left:auto;display:flex;gap:6px"><button class="tbtn" id="tl-follow" title="Show what the TV shows, following it as it moves">📺 Following the TV</button><button class="tbtn" id="tl-me" title="Centre the view on your token">◎ Find me</button><button class="tbtn" id="tl-fit" title="See the whole map">▢ Whole map</button><button class="tbtn" id="tl-full">⛶ Full screen</button></span>
       </div>
       <div class="tl-row">
         <div id="tl-host">
@@ -111952,6 +111952,7 @@ ${R} .lp-hpl{display:inline-flex;align-items:center;gap:8px;font-size:14px;color
     peer: 'p-' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36),
     session: null, channelName: '', ch: null, pc: null, dc: null, charId: '',
     look: { window: false },
+    follow: true, tv: null, looks: new Map(), tinted: new Map(), cover: null, rings: [], flash: null, banner: null, preview: null,
     scene: null, tiles: new Map(), seen: null, tokens: [], mine: new Set(), fx: [], art: new Map(), round: new Map(), parts: new Map(), files: new Map(), media: new Map(), shown: new Map(), mapVideo: null, roof: new Map(), weather: null, drops: [], turns: null, rolls: [],
     cam: null, canvas: null, presses: new Map(), drag: null, actions: [], actWhy: '', aiming: null, hover: null,
     helloAt: 0, lastDm: 0, checkTimer: 0, noteTimer: 0, typedCode: '', queued: false
@@ -111983,6 +111984,22 @@ ${R} .lp-hpl{display:inline-flex;align-items:center;gap:8px;font-size:14px;color
     'failed': 'That didn\'t work. Ask the DM.'
   };
 
+  /** A badge over the map, made once; null takes it away. */
+  function badge(id, text, css) {
+    const host = $('tl-host'); if (!host) return;
+    let el = $(id);
+    if (text === null) { if (el) el.remove(); return; }
+    if (!el) { el = document.createElement('div'); el.id = id; el.style.cssText = css; host.appendChild(el); }
+    el.textContent = text;
+  }
+  /** Atlas's turn banner: whose turn it is, across the top for a moment. */
+  function showBanner(text) {
+    const host = $('tl-host'); if (!host) return;
+    let el = $('tl-banner');
+    if (!el) { el = document.createElement('div'); el.id = 'tl-banner'; el.style.cssText = 'position:absolute;left:50%;top:18%;transform:translate(-50%,-50%);padding:10px 26px;border-radius:12px;background:linear-gradient(180deg,rgba(40,32,14,.92),rgba(22,18,8,.92));border:1px solid rgba(232,195,106,.7);color:#f4dc9a;font:600 22px Georgia,serif;letter-spacing:.02em;z-index:5;pointer-events:none;transition:opacity .5s;opacity:0;text-shadow:0 1px 2px #000'; host.appendChild(el); }
+    el.textContent = text; el.style.opacity = '1';
+    clearTimeout(TL.bannerTimer); TL.bannerTimer = setTimeout(() => { el.style.opacity = '0'; }, 2200);
+  }
   function sub(text) { const el = $('tl-sub'); if (el) el.textContent = text; }
   function note(text) {
     const el = $('tl-note'); if (!el) return;
@@ -112096,29 +112113,46 @@ ${R} .lp-hpl{display:inline-flex;align-items:center;gap:8px;font-size:14px;color
       case 'look':
         TL.look = d;
         shade(!d.window ? 'The DM\'s player window is closed.' : !TL.scene ? 'Waiting for the map…' : '');
+        // as the player window: black under the curtain, a badge while the game is paused
+        badge('tl-curtain', d.window && d.curtain ? '' : null, 'position:absolute;inset:0;background:#000;z-index:3');
+        badge('tl-paused', d.window && d.paused && !d.curtain ? '⏸ Paused' : null, 'position:absolute;left:50%;top:12px;transform:translateX(-50%);background:rgba(20,20,24,.88);color:#fff;border:1px solid rgba(255,255,255,.18);border-radius:999px;padding:6px 14px;font:600 13px system-ui,sans-serif;z-index:4;pointer-events:none');
         return;
       case 'scene': return gotScene(d);
       case 'seen':
         if (!TL.scene || d.key !== TL.scene.key) return;
         {
-          TL.seenWas = TL.seen && TL.scene && d.key === TL.scene.key ? TL.seen : null;
-          const seen = TL.seen = { all: !!d.all, none: !!d.none, img: null, glow: null, flick: Array.isArray(d.flick) ? d.flick : [] };
+          const was = TL.seen;
+          const seen = TL.seen = { all: !!d.all, none: !!d.none, light: null, data: null, lw: 0, lh: 0, flick: Array.isArray(d.flick) ? d.flick : [] };
           if (seen.flick.length) animate();
-          if (d.d) pictureOf(d.d).then((img) => { if (img && TL.seen === seen) { seen.img = img; seen.dark = darkOf(img); draw(); } });
-          if (d.glow) pictureOf(d.glow).then((img) => { if (img && TL.seen === seen) { seen.glow = img; draw(); } });
-          // (the last darkness stays until this one is ready, so nothing flashes)
-          if (d.d && TL.seenWas && TL.seenWas.dark) { seen.dark = TL.seenWas.dark; seen.img = TL.seenWas.img; }
-          if (d.glow && TL.seenWas && TL.seenWas.glow) seen.glow = TL.seenWas.glow;
+          // (the last light stays until this one is ready, so nothing flashes)
+          if (d.d && was && was.light) { seen.light = was.light; seen.data = was.data; seen.lw = was.lw; seen.lh = was.lh; }
+          if (d.d) pictureOf(d.d).then((img) => {
+            if (!img || TL.seen !== seen) return;
+            seen.light = img;
+            // (read once, to light each token by the light where it stands)
+            try { const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(img, 0, 0); seen.data = g.getImageData(0, 0, c.width, c.height).data; seen.lw = c.width; seen.lh = c.height; } catch (e) { seen.data = null; }
+            TL.tinted.clear(); draw();
+          });
         }
         return draw();
+      case 'view':
+        if (!TL.scene || d.key !== TL.scene.key) return;
+        TL.tv = d;
+        if (TL.follow) { if (!TL.cam) fit(); TL.camGliding = true; animate(); }
+        return;
+      case 'nolook': TL.looks.set(d.k, false); return draw();
       case 'tokens':
         if (!TL.scene || d.key !== TL.scene.key) return;
         glideTo(Array.isArray(d.list) ? d.list : []);
         TL.mine = new Set(Array.isArray(d.mine) ? d.mine : []);
         TL.cell = Number(d.cell) || 70;
-        for (const t of TL.tokens) if (t.a && !TL.art.has(t.a)) { TL.art.set(t.a, null); send({ t: 'art?', k: t.a }); }
+        for (const t of TL.tokens) {
+          if (t.L && !TL.looks.has(t.L)) { TL.looks.set(t.L, null); send({ t: 'art?', k: t.L }); }
+          if (t.a && !TL.art.has(t.a)) { TL.art.set(t.a, null); send({ t: 'art?', k: t.a }); }
+        }
+        TL.rings = Array.isArray(d.rings) ? d.rings : [];
         if (TL.drag && !TL.presses.size) TL.drag = null;
-        if (!TL.centred && TL.mine.size) centreOnMe(); else draw();
+        if (!TL.centred && TL.mine.size && !TL.follow) centreOnMe(); else draw();
         return;
       case 'fx':
         if (!TL.scene || d.key !== TL.scene.key) return;
@@ -112132,10 +112166,21 @@ ${R} .lp-hpl{display:inline-flex;align-items:center;gap:8px;font-size:14px;color
         return;
       }
       case 'took': return;
+      case 'way': if (TL.drag && TL.drag.id === d.id) { TL.drag.way = d; draw(); } return;
       case 'weather':
         if (!TL.scene || d.key !== TL.scene.key) return;
         TL.weather = d.kind ? d : null; TL.drops = []; animate(); return draw();
-      case 'turns': TL.turns = d.on ? d : null; for (const e of (TL.turns && TL.turns.list) || []) if (e.img && !TL.art.has(e.img)) { TL.art.set(e.img, null); send({ t: 'art?', k: e.img }); } return drawActions();
+      case 'turns': {
+        const before = TL.turns && TL.turns.list ? (TL.turns.list.find((e) => e.a) || null) : null;
+        TL.turns = d.on ? d : null;
+        const now = TL.turns && TL.turns.list ? (TL.turns.list.find((e) => e.a) || null) : null;
+        if (now && (!before || before.id !== now.id || (TL.turns.round !== (TL.turnsRound || 0) && before.id === now.id))) {
+          if (now.tok) { TL.flash = { tok: now.tok, t0: performance.now() }; animate(); }
+          showBanner(now.mine ? 'Your turn' : `${now.n}'s turn`);
+        }
+        TL.turnsRound = TL.turns ? TL.turns.round : 0;
+      }         for (const e of (TL.turns && TL.turns.list) || []) if (e.img && !TL.art.has(e.img)) { TL.art.set(e.img, null); send({ t: 'art?', k: e.img }); }
+        return drawActions();
       case 'roll': return showRoll(d);
       case 'nofile': { const f = TL.files.get(d.k); if (f) f.state = 'none'; return; }
       case 'actions': TL.actions = Array.isArray(d.actions) ? d.actions : []; TL.actWhy = d.why || ''; return drawActions();
@@ -112181,6 +112226,14 @@ ${R} .lp-hpl{display:inline-flex;align-items:center;gap:8px;font-size:14px;color
       if (p.meta.empty || !data) { TL.roof.delete(k); draw(); return; }
       pictureOf(data).then((img) => { if (!img || !TL.scene || p.meta.key !== TL.scene.key) return; const old = TL.roof.get(k); if (!old || old.v <= p.meta.v) TL.roof.set(k, { img, v: p.meta.v, i: p.meta.i, j: p.meta.j }); draw(); });
     }
+    else if (p.as === 'look') {
+      const m = p.meta;
+      pictureOf(data).then((img) => { if (img) { TL.looks.set(m.k, { img, cx: m.cx, cy: m.cy, w: m.w, h: m.h }); for (const k of [...TL.tinted.keys()]) if (k.startsWith(m.k + '|')) TL.tinted.delete(k); draw(); } else TL.looks.set(m.k, false); });
+    }
+    else if (p.as === 'cover') {
+      if (!TL.scene || p.meta.key !== TL.scene.key) return;
+      pictureOf(data).then((img) => { if (img && TL.scene && p.meta.key === TL.scene.key && (!TL.coverV || TL.coverV <= p.meta.v)) { TL.cover = img; TL.coverV = p.meta.v; draw(); } });
+    }
     else if (p.as === 'preview') {
       if (!TL.scene || p.meta.key !== TL.scene.key) return;
       pictureOf(data).then((img) => { if (img && TL.scene && p.meta.key === TL.scene.key && (!TL.preview || TL.preview.v <= p.meta.v)) { TL.preview = { img, v: p.meta.v }; draw(); } });
@@ -112191,7 +112244,7 @@ ${R} .lp-hpl{display:inline-flex;align-items:center;gap:8px;font-size:14px;color
     if (!d.key) { TL.scene = null; TL.tiles.clear(); TL.preview = null; TL.tokens = []; TL.fx = []; shade('The DM\'s map isn\'t open.'); draw(); return; }
     const was = TL.scene;
     TL.scene = d;
-    if (!was || was.key !== d.key || was.k !== d.k || was.cols !== d.cols) { TL.tiles.clear(); TL.roof.clear(); TL.preview = null; TL.seen = null; TL.centred = false; TL.shown.clear(); TL.weather = null; }
+    if (!was || was.key !== d.key || was.k !== d.k || was.cols !== d.cols) { TL.tiles.clear(); TL.roof.clear(); TL.preview = null; TL.cover = null; TL.coverV = 0; TL.tv = null; TL.seen = null; TL.centred = false; TL.shown.clear(); TL.weather = null; }
     if (!d.roof) TL.roof.clear();
     if (d.video) animate();
     if (!was || was.map !== d.map) TL.cam = null;
@@ -112224,6 +112277,7 @@ ${R} .lp-hpl{display:inline-flex;align-items:center;gap:8px;font-size:14px;color
   }
   function zoomAt(f, x, y) {
     if (!TL.cam) return;
+    lookAround();
     const before = toWorld(x, y), L = limits();
     TL.cam.z = Math.max(L.min, Math.min(L.max, TL.cam.z * f));
     const after = toWorld(x, y);
@@ -112234,6 +112288,27 @@ ${R} .lp-hpl{display:inline-flex;align-items:center;gap:8px;font-size:14px;color
     const s = TL.scene, c = TL.cam; if (!s || !c) return;
     c.x = Math.max(s.ox, Math.min(s.ox + s.w, c.x)); c.y = Math.max(s.oy, Math.min(s.oy + s.h, c.y));
   }
+  /** Where the camera goes to show what the TV shows: its middle, all of what it shows in view. */
+  function tvCam() {
+    const r = box(), v = TL.tv; if (!r || !v || !r.width || !(v.ww > 0)) return null;
+    return { x: v.cx, y: v.cy, z: Math.min(r.width / v.ww, r.height / v.wh) };
+  }
+  /** One step of the camera gliding to the TV's view (as the TV glides): true while it's still on its way. */
+  function followStep() {
+    const t = TL.follow ? tvCam() : null; if (!t) return false;
+    if (!TL.cam) { TL.cam = { ...t }; return false; }
+    const c = TL.cam, k = 0.22;
+    const dz = Math.log(t.z / c.z);
+    if (Math.abs(t.x - c.x) * c.z < 0.4 && Math.abs(t.y - c.y) * c.z < 0.4 && Math.abs(dz) < 0.002) { Object.assign(c, t); return false; }
+    c.x += (t.x - c.x) * k; c.y += (t.y - c.y) * k; c.z *= Math.exp(dz * k);
+    return true;
+  }
+  /** Looking round on their own (from a drag of the map, a zoom, a button): the camera stops following the TV. */
+  function lookAround() { if (!TL.follow) return; TL.follow = false; showFollow(); }
+  function followTv() { TL.follow = true; showFollow(); if (TL.tv) { TL.camGliding = true; animate(); } else fit(); draw(); }
+  function showFollow() {
+    const b = $('tl-follow'); if (b) { b.textContent = TL.follow ? '📺 Following the TV' : '📺 Follow the TV'; b.classList.toggle('mod-cta', !TL.follow); }
+  }
   function centreOnMe() {
     const t = TL.tokens.find((x) => TL.mine.has(x.id)); const r = box();
     if (!t || !r || !TL.scene || !r.width) { draw(); return; }
@@ -112243,7 +112318,7 @@ ${R} .lp-hpl{display:inline-flex;align-items:center;gap:8px;font-size:14px;color
   }
 
   // ----- Tokens glide to where they're moved, as on the TV -----
-  const GLIDE = 200;
+  const GLIDE = 140;
   function glideTo(list) {
     const now = performance.now();
     for (const t of list) {
@@ -112329,10 +112404,10 @@ ${R} .lp-hpl{display:inline-flex;align-items:center;gap:8px;font-size:14px;color
     if (TL.animating) return;
     TL.animating = true;
     const step = () => {
-      const moving = (TL.mapVideo && TL.scene && TL.scene.video) || [...TL.media.values()].some((m) => m.video && !m.ended) || TL.gliding || !!TL.weather || !!(TL.seen && TL.seen.flick && TL.seen.flick.length);
+      const moving = (TL.mapVideo && TL.scene && TL.scene.video) || [...TL.media.values()].some((m) => m.video && !m.ended) || TL.gliding || TL.camGliding || !!TL.flash || !!TL.weather || !!(TL.seen && TL.seen.flick && TL.seen.flick.length);
       if (!moving || document.visibilityState !== 'visible') { TL.animating = false; if (moving) setTimeout(animate, 500); return; }
       // (gliding tokens, a moving map or a dragged token at full speed; only weather or flickering lights: 30 a second)
-      const busy = TL.gliding || TL.drag || (TL.mapVideo && TL.scene && TL.scene.video) || [...TL.media.values()].some((m) => m.video && !m.ended);
+      const busy = TL.gliding || TL.camGliding || TL.flash || TL.drag || (TL.mapVideo && TL.scene && TL.scene.video) || [...TL.media.values()].some((m) => m.video && !m.ended);
       if (busy || !TL.painted || performance.now() - TL.painted > 30) paint();
       requestAnimationFrame(step);
     };
@@ -112470,7 +112545,7 @@ ${R} .lp-hpl{display:inline-flex;align-items:center;gap:8px;font-size:14px;color
       fg.fillStyle = gr; fg.fillRect(l.x - l.r, l.y - l.r, l.r * 2, l.r * 2);
     }
     // only where the party sees
-    if (TL.seen.img) { fg.globalCompositeOperation = 'destination-in'; fg.drawImage(TL.seen.img, s.ox, s.oy, s.w, s.h); fg.globalCompositeOperation = 'source-over'; }
+    if (TL.seen.light) { fg.globalCompositeOperation = 'destination-in'; fg.drawImage(TL.seen.light, s.ox, s.oy, s.w, s.h); fg.globalCompositeOperation = 'source-over'; }
     g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'screen'; g.drawImage(o, 0, 0); g.restore();
   }
   // ----- Dice rolls, as the player window shows them -----
@@ -112494,93 +112569,226 @@ ${R} .lp-hpl{display:inline-flex;align-items:center;gap:8px;font-size:14px;color
 
   // ----- Drawing -----
   function draw() { if (TL.queued) return; TL.queued = true; requestAnimationFrame(() => { TL.queued = false; if (!TL.painted || performance.now() - TL.painted > 4) paint(); }); }
+  /** A canvas kept for drawing layers, the size of the view. */
+  function layer(name, W, H) {
+    const L = TL.layers || (TL.layers = {});
+    const c = L[name] || (L[name] = document.createElement('canvas'));
+    if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
+    const g = c.getContext('2d');
+    g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; g.clearRect(0, 0, W, H);
+    return g;
+  }
+  /**
+   * A tile as remembered ground looks on the TV: Atlas shows what the party doesn't see now as the map in grey,
+   * dark (7% of its light) and in the scene's explored tint. Made once per tile.
+   */
+  function greyOf(t) {
+    if (t.grey && t.greyTint === TL.scene.explored) return t.grey;
+    const c = document.createElement('canvas'); c.width = t.img.width; c.height = t.img.height;
+    const g = c.getContext('2d', { willReadFrequently: !('filter' in CanvasRenderingContext2D.prototype) });
+    if ('filter' in g) { g.filter = 'grayscale(1) brightness(0.27)'; g.drawImage(t.img, 0, 0); g.filter = 'none'; }
+    else {
+      g.drawImage(t.img, 0, 0);
+      const id = g.getImageData(0, 0, c.width, c.height), d = id.data;
+      for (let i = 0; i < d.length; i += 4) { const y = (0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) * 0.27; d[i] = d[i + 1] = d[i + 2] = y; }
+      g.putImageData(id, 0, 0);
+    }
+    const tint = TL.scene.explored;
+    if (tint && !/^#?f{3}(f{3})?$/i.test(tint)) { g.globalCompositeOperation = 'multiply'; g.fillStyle = tint; g.fillRect(0, 0, c.width, c.height); g.globalCompositeOperation = 'destination-in'; g.drawImage(t.img, 0, 0); }
+    t.grey = c; t.greyTint = tint;
+    return c;
+  }
+  /**
+   * A tile as the party sees it now: the map in Atlas's light, only where they see (the rest see-through, for
+   * remembered ground beneath). Made again only when the light or the tile changes.
+   */
+  function litOf(t, roof) {
+    const L = TL.seen, s = TL.scene;
+    if (t.lit && t.litFor === L.light && t.litV === t.v) return t.lit;
+    const w = t.img.width, h = t.img.height, ts = s.tile / s.k;
+    const c = t.lit && t.lit.width === w && t.lit.height === h ? t.lit : document.createElement('canvas');
+    c.width = w; c.height = h;
+    const g = c.getContext('2d');
+    g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, w, h); g.drawImage(t.img, 0, 0);
+    // the light picture's part over this tile
+    const lx = (t.i * ts) / s.w * L.light.width, ly = (t.j * ts) / s.h * L.light.height;
+    const lw = (w / s.k) / s.w * L.light.width, lh = (h / s.k) / s.h * L.light.height;
+    g.imageSmoothingEnabled = true;
+    g.globalCompositeOperation = 'multiply'; g.drawImage(L.light, lx, ly, lw, lh, 0, 0, w, h);
+    g.globalCompositeOperation = 'destination-in'; g.drawImage(L.light, lx, ly, lw, lh, 0, 0, w, h);
+    if (roof) { g.globalCompositeOperation = 'destination-in'; g.drawImage(t.img, 0, 0); }
+    g.globalCompositeOperation = 'source-over';
+    t.lit = c; t.litFor = L.light; t.litV = t.v;
+    return c;
+  }
+  /** Lets go of the grey and lit copies of tiles not drawn for a while (past 48 of them). */
+  function forget() {
+    const held = [...TL.tiles.values(), ...TL.roof.values()].filter((t) => t.grey || t.lit).sort((a, b) => (a.usedAt || 0) - (b.usedAt || 0));
+    for (const t of held.slice(0, Math.max(0, held.length - 48))) { if ((t.usedAt || 0) > TL.paints - 60) continue; t.grey = null; t.lit = null; t.litFor = null; }
+  }
+  /** The map's tiles in view, lit as the party sees them. */
+  function drawLit(g, z, v0, v1, tiles) {
+    const s = TL.scene, wpp = 1 / s.k, ts = s.tile * wpp;
+    g.imageSmoothingQuality = z * wpp < 0.6 ? 'medium' : 'low';
+    for (const t of tiles.values()) {
+      const x = s.ox + t.i * ts, y = s.oy + t.j * ts;
+      if (x > v1.x || y > v1.y || x + ts < v0.x || y + ts < v0.y) continue;
+      t.usedAt = TL.paints;
+      g.drawImage(litOf(t, tiles === TL.roof), x, y, t.img.width * wpp, t.img.height * wpp);
+    }
+    g.imageSmoothingQuality = 'low';
+  }
+  /** The map's tiles in view (each as given by `pick`), a moving map's live picture over them. */
+  function drawMap(g, z, v0, v1, grey) {
+    const s = TL.scene, wpp = 1 / s.k, ts = s.tile * wpp;
+    g.fillStyle = '#000'; g.fillRect(s.ox, s.oy, s.w, s.h);
+    // the whole map small, while its tiles come (then let go)
+    if (TL.preview) { if (TL.tiles.size >= s.cols * s.rows) TL.preview = null; else { g.imageSmoothingQuality = 'low'; g.drawImage(TL.preview.img, s.ox, s.oy, s.w, s.h); } }
+    // (finer smoothing only when the map is shrunk a lot; it costs a laptop dearly and shows only then)
+    g.imageSmoothingQuality = z * wpp < 0.6 ? 'medium' : 'low';
+    for (const t of TL.tiles.values()) {
+      const x = s.ox + t.i * ts, y = s.oy + t.j * ts;
+      if (x > v1.x || y > v1.y || x + ts < v0.x || y + ts < v0.y) continue;
+      t.usedAt = TL.paints;
+      g.drawImage(grey ? greyOf(t) : t.img, x, y, t.img.width * wpp, t.img.height * wpp);
+    }
+    g.imageSmoothingQuality = 'low';
+    const mv = TL.mapVideo;
+    if (!grey && s.video && mv && mv.videoWidth && mv.readyState >= 2) g.drawImage(mv, s.ox, s.oy, s.w, s.h);
+  }
+  /** The roof's tiles in view. */
+  function drawRoof(g, v0, v1) {
+    const s = TL.scene, wpp = 1 / s.k, ts = s.tile * wpp;
+    for (const t of TL.roof.values()) {
+      const x = s.ox + t.i * ts, y = s.oy + t.j * ts;
+      if (x > v1.x || y > v1.y || x + ts < v0.x || y + ts < v0.y) continue;
+      g.drawImage(t.img, x, y, t.img.width * wpp, t.img.height * wpp);
+    }
+  }
+  /** The grid's lines in view, in the map's grid colour. */
+  function gridLines(g, z, v0, v1) {
+    const s = TL.scene, gr = s.grid;
+    g.strokeStyle = gr.colour || '#000'; g.globalAlpha = Math.max(0.08, Math.min(1, gr.opacity === undefined ? 0.35 : gr.opacity)); g.lineWidth = 1 / z;
+    g.beginPath();
+    const x0 = Math.max(s.ox, v0.x), x1 = Math.min(s.ox + s.w, v1.x), y0 = Math.max(s.oy, v0.y), y1 = Math.min(s.oy + s.h, v1.y);
+    if (gr.type === 'square' || !gr.type) {
+      for (let x = gr.x + Math.ceil((x0 - gr.x) / gr.size) * gr.size; x <= x1; x += gr.size) { g.moveTo(x, y0); g.lineTo(x, y1); }
+      for (let y = gr.y + Math.ceil((y0 - gr.y) / gr.size) * gr.size; y <= y1; y += gr.size) { g.moveTo(x0, y); g.lineTo(x1, y); }
+    } else hexGrid(g, gr, x0, y0, x1, y1);
+    g.stroke(); g.globalAlpha = 1;
+  }
+  /** How much of a colour shows where a point lies in Atlas's light (and whether the party sees there): [r, g, b, seen] 0..1. */
+  function lightAt(x, y) {
+    const L = TL.seen, s = TL.scene;
+    if (!L || !L.data || !s) return null;
+    const px = Math.floor((x - s.ox) / s.w * L.lw), py = Math.floor((y - s.oy) / s.h * L.lh);
+    if (px < 0 || py < 0 || px >= L.lw || py >= L.lh) return null;
+    const i = (py * L.lw + px) * 4;
+    return [L.data[i] / 255, L.data[i + 1] / 255, L.data[i + 2] / 255, L.data[i + 3] / 255];
+  }
   function paint() {
     const c = TL.canvas; const r = box();
     if (!c || !r || !r.width) return;
     const dpr = Math.min(1.5, window.devicePixelRatio || 1);
     TL.painted = performance.now();
+    TL.paints = (TL.paints || 0) + 1;
+    if (TL.paints % 120 === 0) forget();
     const W = Math.round(r.width * dpr), H = Math.round(r.height * dpr);
     if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
     const g = c.getContext('2d');
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
     const s = TL.scene;
-    if (!s || !TL.cam) return;
+    if (!s) return;
+    TL.camGliding = followStep();
+    if (TL.camGliding && !TL.animating) requestAnimationFrame(animate);
+    if (!TL.cam) return;
     const z = TL.cam.z * dpr;
-    const world = () => g.setTransform(z, 0, 0, z, W / 2 - TL.cam.x * z, H / 2 - TL.cam.y * z);
-    world();
+    const toView = (q) => q.setTransform(z, 0, 0, z, W / 2 - TL.cam.x * z, H / 2 - TL.cam.y * z);
+    toView(g);
     g.imageSmoothingEnabled = true;
-    // the map, tile by tile (a tile not here yet: dark)
-    g.fillStyle = '#09090b'; g.fillRect(s.ox, s.oy, s.w, s.h);
-    // the whole map small, while its tiles come (then let go)
-    if (TL.preview) { if (TL.tiles.size >= s.cols * s.rows) TL.preview = null; else { g.imageSmoothingQuality = 'low'; g.drawImage(TL.preview.img, s.ox, s.oy, s.w, s.h); } }
-    const wpp = 1 / s.k;
-    // (only the tiles in view: a big map has many)
-    const v0 = toWorld(r.left, r.top), v1 = toWorld(r.right, r.bottom), ts = s.tile * wpp;
-    // (finer smoothing only when the map is shrunk a lot; it costs a laptop dearly and shows only then)
-    g.imageSmoothingQuality = z * wpp < 0.6 ? 'medium' : 'low';
-    for (const t of TL.tiles.values()) {
-      const x = s.ox + t.i * ts, y = s.oy + t.j * ts;
-      if (x > v1.x || y > v1.y || x + ts < v0.x || y + ts < v0.y) continue;
-      g.drawImage(t.img, x, y, t.img.width * wpp, t.img.height * wpp);
-    }
-    // a moving map: its live picture over the still one
-    g.imageSmoothingQuality = 'low';
-    const mv = TL.mapVideo;
-    if (s.video && mv && mv.videoWidth && mv.readyState >= 2) g.drawImage(mv, s.ox, s.oy, s.w, s.h);
-    // the grid
-    const gr = s.grid;
-    if (gr && gr.on && gr.size > 0 && TL.cam.z * gr.size > 6) {
-      g.save();
-      g.strokeStyle = gr.colour || '#000'; g.globalAlpha = Math.max(0.08, Math.min(1, gr.opacity || 0.35)); g.lineWidth = 1 / z;
-      g.beginPath();
-      const v0 = toWorld(r.left, r.top), v1 = toWorld(r.right, r.bottom);
-      const x0 = Math.max(s.ox, v0.x), x1 = Math.min(s.ox + s.w, v1.x), y0 = Math.max(s.oy, v0.y), y1 = Math.min(s.oy + s.h, v1.y);
-      if (gr.type === 'square' || !gr.type) {
-        for (let x = gr.x + Math.ceil((x0 - gr.x) / gr.size) * gr.size; x <= x1; x += gr.size) { g.moveTo(x, y0); g.lineTo(x, y1); }
-        for (let y = gr.y + Math.ceil((y0 - gr.y) / gr.size) * gr.size; y <= y1; y += gr.size) { g.moveTo(x0, y); g.lineTo(x1, y); }
-      } else hexGrid(g, gr, x0, y0, x1, y1);
-      g.stroke(); g.restore();
-    }
-    // Combat+'s areas under the tokens, then the tokens, then areas on creatures
-    for (const e of TL.fx) if (!e.on) effect(g, e, z);
+    const v0 = toWorld(r.left, r.top), v1 = toWorld(r.right, r.bottom);
+    const L = TL.seen;
+    const lit = !!(L && L.light && !L.none);
     const now = performance.now(); let still = true;
-    for (const t of TL.tokens) { const p = shownAt(t.id, now); if (p && !p.done) still = false; token(g, p ? { ...t, x: p.x, y: p.y } : t, z); }
+    const placed = TL.tokens.map((t) => { const p = shownAt(t.id, now); if (p && !p.done) still = false; return p ? { ...t, x: p.x, y: p.y } : t; });
     if (still) TL.gliding = false;
+    if (L && L.none) { g.fillStyle = '#000'; g.fillRect(s.ox, s.oy, s.w, s.h); }
+    else if (!lit) {
+      // an unlit map: as painted
+      drawMap(g, z, v0, v1, false);
+    } else {
+      // Atlas's picture of a lit map: remembered ground in grey (never over what's hidden), and where the party
+      // sees, the map in Atlas's light (its colour, its fall-off), the tokens and the roof lit with it
+      if (s.memory) {
+        // remembered ground in grey, then what hides ground over it (unexplored colour, fog), its soft edges
+        // fading the memory into it as on the TV
+        drawMap(g, z, v0, v1, true);
+        if (TL.cover) { g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'low'; g.drawImage(TL.cover, s.ox, s.oy, s.w, s.h); }
+      } else drawMap(g, z, v0, v1, false);
+    }
+    // where the party sees: the map in Atlas's light (a moving map's picture lit with it)
+    if (lit) {
+      drawLit(g, z, v0, v1, TL.tiles);
+      const mv = TL.mapVideo;
+      if (s.video && mv && mv.videoWidth && mv.readyState >= 2) {
+        const B = layer('lit', W, H); toView(B); B.drawImage(mv, s.ox, s.oy, s.w, s.h);
+        B.globalCompositeOperation = 'multiply'; B.drawImage(L.light, s.ox, s.oy, s.w, s.h);
+        B.globalCompositeOperation = 'destination-in'; B.drawImage(L.light, s.ox, s.oy, s.w, s.h);
+        g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(B.canvas, 0, 0); g.restore();
+      }
+    }
+    // the grid: unlit, over every bit of ground that's explored or seen; what hides ground laid over it again
+    const gr = s.grid;
+    if (gr && gr.on && gr.size > 0 && TL.cam.z * gr.size > 6 && !(L && L.none)) {
+      gridLines(g, z, v0, v1);
+      if (TL.cover) { g.imageSmoothingEnabled = true; g.drawImage(TL.cover, s.ox, s.oy, s.w, s.h); }
+    }
+    // the gold pool of light under the token whose turn has just begun (beneath the token, as Atlas's flash)
+    turnFlash(g, placed, z, now);
+    // Combat+'s areas under the tokens, then the tokens (lit where they stand), then areas on creatures
+    for (const e of TL.fx) if (!e.on) effect(g, e, z);
+    for (const t of placed) token(g, t, z, lit);
     for (const e of TL.fx) if (e.on) effect(g, e, z);
-    // the roof, over the tokens (faded where the party stands under it)
-    for (const t of TL.roof.values()) {
-      const x = s.ox + t.i * ts, y = s.oy + t.j * ts;
-      if (x > v1.x || y > v1.y || x + ts < v0.x || y + ts < v0.y) continue;
-      g.drawImage(t.img, x, y, t.img.width * wpp, t.img.height * wpp);
-    }
+    // the roof over the tokens, lit as the floor (faded where the party stands under it)
+    if (TL.roof.size) { if (lit) drawLit(g, z, v0, v1, TL.roof); else drawRoof(g, v0, v1); }
     if (TL.weather) weather(g, z, v0, v1);
-    // where the party doesn't see now: dimmed, as the TV dims it (over tokens too: those are only the ones players are shown)
-    if (TL.seen && !TL.seen.all) {
-      g.imageSmoothingEnabled = true;
-      if (TL.seen.none) { g.fillStyle = '#000'; g.fillRect(s.ox, s.oy, s.w, s.h); }
-      else if (TL.seen.dark) g.drawImage(TL.seen.dark, s.ox, s.oy, s.w, s.h);
-      else { g.fillStyle = 'rgba(0,0,0,0.5)'; g.fillRect(s.ox, s.oy, s.w, s.h); }
-    }
-    // the lights' colours where they shine
-    if (TL.seen && TL.seen.glow) {
-      g.save(); g.globalCompositeOperation = 'screen'; g.drawImage(TL.seen.glow, s.ox, s.oy, s.w, s.h); g.restore();
-      if (TL.seen.flick.length) flicker(g, z, W, H);
-    }
+    if (lit && L.flick.length) flicker(g, z, W, H);
+    // above the light, as on the TV: names, then the rings over party tokens the fog hides
+    for (const t of placed) { instanceBadge(g, t, z); nameplate(g, t, z); }
+    for (const rg of TL.rings) fogRing(g, rg, z);
     // the token being dragged here
     if (TL.drag && TL.drag.at) {
       const t = TL.tokens.find((x) => x.id === TL.drag.token);
-      if (t) { g.globalAlpha = 0.7; token(g, { ...t, x: TL.drag.at.x, y: TL.drag.at.y }, z); g.globalAlpha = 1; }
+      if (t) { g.globalAlpha = 0.7; token(g, { ...t, x: TL.drag.at.x, y: TL.drag.at.y }, z, false); g.globalAlpha = 1; }
+      if (TL.drag.way) dragRuler(g, z);
     }
     if (TL.aiming) aimShape(g, z);
   }
-  /** Where the party doesn't see, as a picture: dimmed by half, made once for each new sight (not every frame). */
-  function darkOf(img) {
-    const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
-    const g = c.getContext('2d');
-    g.fillStyle = 'rgba(0,0,0,0.5)'; g.fillRect(0, 0, c.width, c.height);
-    g.globalCompositeOperation = 'destination-out'; g.drawImage(img, 0, 0);
-    return c;
+  /** Atlas's flash as a turn begins: a pool of gold light beneath the token that swells in, holds and fades. */
+  function turnFlash(g, placed, z, now) {
+    const f = TL.flash; if (!f) return;
+    const age = now - f.t0, total = 2600;
+    if (age > total) { TL.flash = null; return; }
+    const t = placed.find((x) => x.id === f.tok); if (!t) return;
+    const r = (t.s || 1) * (TL.cell || 70) / 2;
+    const grow = Math.min(1, age / 350), fade = age > 1800 ? 1 - (age - 1800) / 800 : 1;
+    const R = r * (1.1 + 0.55 * (1 - Math.pow(1 - grow, 3)));
+    g.save(); g.globalAlpha = Math.max(0, fade);
+    const gr = g.createRadialGradient(t.x, t.y, r * 0.6, t.x, t.y, R);
+    gr.addColorStop(0, 'rgba(255,214,120,0.75)'); gr.addColorStop(0.6, 'rgba(255,196,90,0.35)'); gr.addColorStop(1, 'rgba(255,190,80,0)');
+    g.fillStyle = gr; g.beginPath(); g.arc(t.x, t.y, R, 0, Math.PI * 2); g.fill();
+    g.lineWidth = 1.5 / z; g.strokeStyle = 'rgba(255,226,150,0.9)'; g.beginPath(); g.arc(t.x, t.y, R * 0.92, 0, Math.PI * 2); g.stroke();
+    g.restore();
+  }
+  /** Atlas's ring over a party token the fog hides: so everyone sees where the party stands. */
+  function fogRing(g, rg, z) {
+    const d = (rg.s || 1) * (TL.cell || 70), rad = d * 0.54;
+    g.save();
+    g.strokeStyle = rg.c; g.globalAlpha = 0.14; g.lineWidth = d * 0.06; g.beginPath(); g.arc(rg.x, rg.y, rad, 0, Math.PI * 2); g.stroke();
+    g.globalAlpha = 0.85; g.lineWidth = d * 0.022; g.beginPath(); g.arc(rg.x, rg.y, rad, 0, Math.PI * 2); g.stroke();
+    g.globalAlpha = 0.05; g.fillStyle = rg.c; g.beginPath(); g.arc(rg.x, rg.y, d / 2, 0, Math.PI * 2); g.fill();
+    g.restore();
   }
   function hexGrid(g, gr, x0, y0, x1, y1) {
     const sz = gr.size, flat = gr.type === 'hex-horizontal';
@@ -112599,22 +112807,86 @@ ${R} .lp-hpl{display:inline-flex;align-items:center;gap:8px;font-size:14px;color
       }
     }
   }
-  function token(g, t, z) {
+  /** A token's picture lit as the light where it stands lights it (Atlas lights tokens like the floor), kept. */
+  function litLook(key, img, m) {
+    const q = (v) => Math.round(v * 16) / 16;
+    const k = `${key}|${q(m[0])},${q(m[1])},${q(m[2])}`;
+    let c = TL.tinted.get(k);
+    if (c) return c;
+    c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+    const g = c.getContext('2d');
+    g.drawImage(img, 0, 0);
+    g.globalCompositeOperation = 'multiply'; g.fillStyle = `rgb(${Math.round(q(m[0]) * 255)},${Math.round(q(m[1]) * 255)},${Math.round(q(m[2]) * 255)})`; g.fillRect(0, 0, c.width, c.height);
+    g.globalCompositeOperation = 'destination-in'; g.drawImage(img, 0, 0);
+    if (TL.tinted.size > 300) TL.tinted.clear();
+    TL.tinted.set(k, c);
+    return c;
+  }
+  function token(g, t, z, lit) {
     const r = (t.s || 1) * (TL.cell || 70) / 2;
+    const m = lit ? lightAt(t.x, t.y) : null;
+    // (in the light, by the light there; where the party doesn't see now, as dark as remembered ground)
+    const shade = !m ? null : m[3] > 0.05 ? [m[0] * m[3] + 0.27 * (1 - m[3]), m[1] * m[3] + 0.27 * (1 - m[3]), m[2] * m[3] + 0.27 * (1 - m[3])] : [0.27, 0.27, 0.27];
+    // Atlas's own picture of the token (its ring, glass and look, turned as it's turned), else its art in a ring
+    const look = t.L ? TL.looks.get(t.L) : null;
+    if (look) {
+      const img = shade ? litLook(t.L, look.img, shade) : look.img;
+      g.drawImage(img, t.x - look.cx, t.y - look.cy, look.w, look.h);
+      return;
+    }
     const art = t.a ? TL.round.get(t.a) : null;
     g.save();
     if (art) {
-      if (t.o) { g.save(); g.translate(t.x, t.y); g.rotate(t.o * Math.PI / 180); g.drawImage(art, -r, -r, 2 * r, 2 * r); g.restore(); }
-      else g.drawImage(art, t.x - r, t.y - r, 2 * r, 2 * r);
+      const img = shade ? litLook('a' + t.a, art, shade) : art;
+      if (t.o) { g.save(); g.translate(t.x, t.y); g.rotate(t.o * Math.PI / 180); g.drawImage(img, -r, -r, 2 * r, 2 * r); g.restore(); }
+      else g.drawImage(img, t.x - r, t.y - r, 2 * r, 2 * r);
     } else { g.beginPath(); g.arc(t.x, t.y, r, 0, Math.PI * 2); g.fillStyle = '#555'; g.fill(); }
-    if (t.r || TL.mine.has(t.id)) { g.lineWidth = Math.max(2 / z, r * 0.08); g.strokeStyle = t.r || '#e8c36a'; g.beginPath(); g.arc(t.x, t.y, r, 0, Math.PI * 2); g.stroke(); }
-    if (TL.mine.has(t.id)) { g.lineWidth = 2 / z; g.setLineDash([6 / z, 4 / z]); g.strokeStyle = '#ffffffcc'; g.beginPath(); g.arc(t.x, t.y, r + 4 / z, 0, Math.PI * 2); g.stroke(); g.setLineDash([]); }
-    if (t.n && TL.cam.z * r > 10) {
-      const fs = 12 / z;
-      g.font = `${fs}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'top';
-      const w = g.measureText(t.n).width;
-      g.fillStyle = 'rgba(0,0,0,.65)'; g.fillRect(t.x - w / 2 - 4 / z, t.y + r + 2 / z, w + 8 / z, fs + 4 / z);
-      g.fillStyle = '#fff'; g.fillText(t.n, t.x, t.y + r + 4 / z);
+    if (t.r) { g.lineWidth = Math.max(2 / z, r * 0.08); g.strokeStyle = t.r; g.beginPath(); g.arc(t.x, t.y, r, 0, Math.PI * 2); g.stroke(); }
+    g.restore();
+  }
+  /** Atlas's instance badge: a graphite disc on the ring's upper right with the token's number (as players number them). */
+  function instanceBadge(g, t, z) {
+    if (!t.b) return;
+    const size = (t.s || 1) * (TL.cell || 70), rr = (2 * size + 8) / 4, a = -Math.PI / 4, R = 7;
+    const x = t.x + rr * Math.cos(a), y = t.y + rr * Math.sin(a);
+    g.save();
+    g.beginPath(); g.arc(x, y, R + 1, 0, Math.PI * 2); g.fillStyle = 'rgba(255,255,255,0.35)'; g.fill();
+    g.beginPath(); g.arc(x, y, R, 0, Math.PI * 2); g.fillStyle = '#3a3b40'; g.fill();
+    const txt = String(t.b), fs = R * 1.3 * Math.min(1, 1.6 / txt.length);
+    g.font = `700 ${fs}px system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff';
+    g.fillText(txt, x, y + fs * 0.04);
+    g.restore();
+  }
+  /** Atlas's nameplate: a pill under the token, 14 map pixels tall, its name in white at 600 weight (scaled with big tokens). */
+  function nameplate(g, t, z) {
+    if (!t.n) return;
+    const r = (t.s || 1) * (TL.cell || 70) / 2;
+    const k = Math.max(1, Math.min(2, Math.sqrt(t.s || 1)));
+    const H = 14 * k, fs = 8 * k, pad = 4 * k;
+    if (TL.cam.z * H < 6) return;
+    g.save();
+    g.font = `600 ${fs}px -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", Roboto, Inter, Arial, sans-serif`;
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    const w = Math.max(40 * k, g.measureText(t.n).width + 2 * pad);
+    const cx = t.x, cy = t.y + r + H / 2 - 1;
+    g.beginPath(); (g.roundRect ? g.roundRect(cx - w / 2, cy - H / 2, w, H, H / 2) : g.rect(cx - w / 2, cy - H / 2, w, H));
+    g.fillStyle = 'rgba(28,28,32,0.92)'; g.fill();
+    g.lineWidth = 1 / z; g.strokeStyle = 'rgba(255,255,255,0.16)'; g.stroke();
+    g.globalAlpha = 0.9; g.fillStyle = '#fff'; g.fillText(t.n, cx, cy + 0.5 / z);
+    g.restore();
+  }
+  /** While dragging: Atlas's way of the token (where it would land) and how far that is. */
+  function dragRuler(g, z) {
+    const w = TL.drag.way; if (!w || !w.path || w.path.length < 2) return;
+    g.save();
+    g.lineWidth = 3 / z; g.strokeStyle = 'rgba(255,255,255,0.85)'; g.setLineDash([8 / z, 6 / z]);
+    g.beginPath(); w.path.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y))); g.stroke(); g.setLineDash([]);
+    const end = w.path[w.path.length - 1];
+    if (w.label) {
+      g.font = `600 ${12 / z}px system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+      const tw = g.measureText(w.label).width + 12 / z, th = 20 / z;
+      g.fillStyle = 'rgba(20,20,24,0.9)'; g.beginPath(); (g.roundRect ? g.roundRect(end.x - tw / 2, end.y - (TL.cell || 70) * 0.75 - th / 2, tw, th, th / 2) : g.rect(end.x - tw / 2, end.y - (TL.cell || 70) * 0.75 - th / 2, tw, th)); g.fill();
+      g.fillStyle = '#fff'; g.fillText(w.label, end.x, end.y - (TL.cell || 70) * 0.75);
     }
     g.restore();
   }
@@ -112724,9 +112996,40 @@ ${R} .lp-hpl{display:inline-flex;align-items:center;gap:8px;font-size:14px;color
     const done = $('tl-aim-done'); if (done) done.style.display = TL.aiming && TL.aiming.aim && (!TL.aiming.aim.count || TL.aiming.aim.more) && TL.aiming.points.length ? '' : 'none';
   }
   function endAim() { TL.aiming = null; TL.hover = null; showAimBar(''); draw(); }
+  /** A point snapped to the grid as Combat+ snaps it: `across` an area's width in squares (odd: a square's middle, even: a corner; or as the DM set). */
+  function snapAim(w, across) {
+    const A = TL.aiming, sn = A && A.aim && A.aim.snap;
+    if (!sn || !(sn.cell > 0)) return w;
+    if (sn.hex) {
+      const size = sn.cell, rad = size / Math.sqrt(3), pointy = sn.hex === 'pointy';
+      const ox = sn.off.x + (pointy ? size : 2 * rad) / 2, oy = sn.off.y + (pointy ? 2 * rad : size) / 2;
+      const dx = w.x - ox, dy = w.y - oy;
+      const fq = pointy ? ((Math.sqrt(3) / 3) * dx - dy / 3) / rad : ((2 / 3) * dx) / rad;
+      const fr = pointy ? ((2 / 3) * dy) / rad : (-dx / 3 + (Math.sqrt(3) / 3) * dy) / rad;
+      const fs = -fq - fr;
+      let q = Math.round(fq), r = Math.round(fr); const s2 = Math.round(fs);
+      const qd = Math.abs(q - fq), rd = Math.abs(r - fr), sd = Math.abs(s2 - fs);
+      if (qd > rd && qd > sd) q = -r - s2; else if (rd > sd) r = -q - s2;
+      return pointy ? { x: ox + size * (q + r / 2), y: oy + 1.5 * rad * r } : { x: ox + 1.5 * rad * q, y: oy + size * (r + q / 2) };
+    }
+    const mid = across !== undefined && across !== null && (sn.to === 'centre' || (sn.to === 'auto' && Math.round(across) % 2 === 1));
+    const ox = sn.off.x + (mid ? sn.cell / 2 : 0), oy = sn.off.y + (mid ? sn.cell / 2 : 0);
+    return { x: Math.round((w.x - ox) / sn.cell) * sn.cell + ox, y: Math.round((w.y - oy) / sn.cell) * sn.cell + oy };
+  }
+  /** Where a click or the pointer at `w` puts the aim, as Combat+ would put it. */
+  function aimAt(w) {
+    const A = TL.aiming, a = A && A.aim; if (!a) return w;
+    const sn = a.snap;
+    if (!sn) return w;
+    if (a.kind === 'area') return snapAim(w, sn.across);
+    if (a.kind === 'ring') return snapAim(w, sn.ring);
+    if (a.kind === 'wall') return snapAim(w);
+    if (a.kind === 'teleport') return snapAim(w, sn.body);
+    return w;
+  }
   function aimClick(w) {
     const A = TL.aiming; if (!A || A.waiting || A.sent || !A.aim) return;
-    A.points.push(w);
+    A.points.push(aimAt(w));
     if (A.aim.count && A.points.length >= A.aim.count && !A.aim.more) castNow();
     else { showAimBar(aimHint()); draw(); }
   }
@@ -112753,7 +113056,14 @@ ${R} .lp-hpl{display:inline-flex;align-items:center;gap:8px;font-size:14px;color
       } else if (a.kind === 'aim') {
         const dir = Math.atan2(w.y - caster.y, w.x - caster.x), len = a.size * ft;
         g.beginPath();
-        if (a.shape === 'cone') { const half = ((a.angle || 53.13) * Math.PI / 180) / 2; g.moveTo(caster.x, caster.y); g.arc(caster.x, caster.y, len, dir - half, dir + half); g.closePath(); }
+        if (a.shape === 'cone') {
+          const half = ((a.angle || 53.13) * Math.PI / 180) / 2;
+          g.moveTo(caster.x, caster.y);
+          // (round at its end, or straight across, as Combat+ draws it on this map)
+          if (a.round) g.arc(caster.x, caster.y, len, dir - half, dir + half);
+          else { const e = len / Math.cos(half); g.lineTo(caster.x + Math.cos(dir - half) * e, caster.y + Math.sin(dir - half) * e); g.lineTo(caster.x + Math.cos(dir + half) * e, caster.y + Math.sin(dir + half) * e); }
+          g.closePath();
+        }
         else if (a.shape === 'cube') { g.save(); g.translate(caster.x, caster.y); g.rotate(dir); g.rect(0, -len / 2, len, len); g.restore(); }
         else { const wd = (a.width || 5) * ft / 2, nx = -Math.sin(dir) * wd, ny = Math.cos(dir) * wd, ex = Math.cos(dir) * len, ey = Math.sin(dir) * len;
           g.moveTo(caster.x + nx, caster.y + ny); g.lineTo(caster.x + nx + ex, caster.y + ny + ey); g.lineTo(caster.x - nx + ex, caster.y - ny + ey); g.lineTo(caster.x - nx, caster.y - ny); g.closePath(); }
@@ -112768,7 +113078,7 @@ ${R} .lp-hpl{display:inline-flex;align-items:center;gap:8px;font-size:14px;color
       }
       g.globalAlpha = 1;
     };
-    const hov = TL.hover && !A.sent ? toWorld(TL.hover.x, TL.hover.y) : null;
+    const hov = TL.hover && !A.sent ? aimAt(toWorld(TL.hover.x, TL.hover.y)) : null;
     if (a.kind === 'wall') {
       const path = [...A.points, ...(hov ? [hov] : [])];
       g.lineWidth = Math.max(3 / z, ft); g.lineCap = 'round'; g.beginPath(); path.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y))); g.stroke();
@@ -112826,7 +113136,7 @@ ${R} .lp-hpl{display:inline-flex;align-items:center;gap:8px;font-size:14px;color
       const dx = e.clientX - press.x, dy = e.clientY - press.y;
       press.x = e.clientX; press.y = e.clientY;
       if (TL.presses.size >= 2) { pinch(); return; }
-      if (press.mode === 'pan') { TL.cam.x -= dx / TL.cam.z; TL.cam.y -= dy / TL.cam.z; clampCam(); draw(); return; }
+      if (press.mode === 'pan') { if (Math.abs(dx) + Math.abs(dy) > 0) lookAround(); TL.cam.x -= dx / TL.cam.z; TL.cam.y -= dy / TL.cam.z; clampCam(); draw(); return; }
       if (press.mode === 'drag') {
         const w = toWorld(e.clientX, e.clientY);
         if (TL.drag && TL.drag.id === press.id) { TL.drag.at = { x: w.x + press.grab.x, y: w.y + press.grab.y }; draw(); }
@@ -112885,8 +113195,10 @@ ${R} .lp-hpl{display:inline-flex;align-items:center;gap:8px;font-size:14px;color
     window.addEventListener('resize', () => draw());
     if (typeof ResizeObserver === 'function') new ResizeObserver(() => { if (TL.scene && !TL.cam) fit(); draw(); }).observe(TL.canvas);
     $('tl-full')?.addEventListener('click', () => { const row = document.querySelector('#page-table .tl-row') || $('tl-host'); if (document.fullscreenElement) document.exitFullscreen(); else row?.requestFullscreen?.(); });
-    $('tl-me')?.addEventListener('click', () => { if (TL.mine.size) centreOnMe(); else { fit(); draw(); } });
-    $('tl-fit')?.addEventListener('click', () => { fit(); draw(); });
+    $('tl-me')?.addEventListener('click', () => { lookAround(); if (TL.mine.size) centreOnMe(); else { fit(); draw(); } });
+    $('tl-fit')?.addEventListener('click', () => { lookAround(); fit(); draw(); });
+    $('tl-follow')?.addEventListener('click', () => followTv());
+    showFollow();
     $('tl-code-go')?.addEventListener('click', () => {
       const v = String($('tl-code')?.value || '').trim().toLowerCase().replace(/[^a-z0-9]/g, '');
       TL.typedCode = v; leave(); check();
