@@ -111847,6 +111847,13 @@ ${R} .lp-detail{padding:14px 14px 40px}${R} .lp-nav .tbtn{min-height:44px;paddin
     'no-token': 'Your token isn\'t on this map.',
     'no-token-there': 'Press on your token to move it.',
     'moves-off': 'The DM hasn\'t let players move tokens.',
+    'not-ready': 'The DM\'s table isn\'t ready for moves yet. Ask the DM.',
+    'held': 'Someone else is moving that token.',
+    'lost': 'The DM took that token.',
+    'rule': 'Atlas won\'t let that token move right now.',
+    'turn': 'It isn\'t your turn.',
+    'limit': 'That\'s farther than your token can still go this turn.',
+    'try-again': 'Try that again.',
     'curtain': 'The curtain is down.',
     'paused': 'The game is paused.',
     'no-window': 'The DM\'s player window is closed.',
@@ -111934,7 +111941,17 @@ ${R} .lp-detail{padding:14px 14px 40px}${R} .lp-nav .tbtn{min-height:44px;paddin
       v.play().catch(() => {});
       animate();
     };
-    pc.ondatachannel = (e) => { TL.dc = e.channel; TL.dc.onmessage = (m) => { let d; try { d = JSON.parse(m.data); } catch (x) { return; } heard(d); }; };
+    pc.ondatachannel = (e) => {
+      TL.dc = e.channel; TL.dc.binaryType = 'arraybuffer';
+      TL.dc.onmessage = (m) => {
+        // (pictures come as raw bytes: a little header, then the bytes)
+        if (m.data instanceof ArrayBuffer) {
+          try { const n = new DataView(m.data).getUint32(0); const d = JSON.parse(new TextDecoder().decode(new Uint8Array(m.data, 4, n))); d.b = new Uint8Array(m.data, 4 + n); heard(d); } catch (x) { /* torn */ }
+          return;
+        }
+        let d; try { d = JSON.parse(m.data); } catch (x) { return; } heard(d);
+      };
+    };
     pc.onconnectionstatechange = () => {
       const s = pc.connectionState;
       if (s === 'connected') sub('Live. Drag your token to move it; drag the map to look around, scroll or pinch to zoom.');
@@ -111974,7 +111991,7 @@ ${R} .lp-detail{padding:14px 14px 40px}${R} .lp-nav .tbtn{min-height:44px;paddin
           if (d.d) pictureOf(d.d).then((img) => { if (img && TL.seen === seen) { seen.img = img; seen.dark = darkOf(img); draw(); } });
           if (d.glow) pictureOf(d.glow).then((img) => { if (img && TL.seen === seen) { seen.glow = img; draw(); } });
           // (the last darkness stays until this one is ready, so nothing flashes)
-          if (d.d && TL.seenWas && TL.seenWas.dark) seen.dark = TL.seenWas.dark;
+          if (d.d && TL.seenWas && TL.seenWas.dark) { seen.dark = TL.seenWas.dark; seen.img = TL.seenWas.img; }
           if (d.glow && TL.seenWas && TL.seenWas.glow) seen.glow = TL.seenWas.glow;
         }
         return draw();
@@ -112013,9 +112030,13 @@ ${R} .lp-detail{padding:14px 14px 40px}${R} .lp-nav .tbtn{min-height:44px;paddin
   /** Something sent in pieces (a tile, a token's art): put back together, then taken. */
   /** A picture from a data address, decoded off the main thread and ready to draw fast. */
   function pictureOf(data) {
-    const viaImage = () => new Promise((res) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = data; });
+    const blob = data instanceof Blob;
+    const viaImage = () => new Promise((res) => {
+      const url = blob ? URL.createObjectURL(data) : data, i = new Image();
+      i.onload = () => { if (blob) URL.revokeObjectURL(url); res(i); }; i.onerror = () => { if (blob) URL.revokeObjectURL(url); res(null); }; i.src = url;
+    });
     if (typeof createImageBitmap !== 'function') return viaImage();
-    return fetch(data).then((r) => r.blob()).then((b) => createImageBitmap(b)).catch(viaImage);
+    return (blob ? createImageBitmap(data) : fetch(data).then((r) => r.blob()).then((b) => createImageBitmap(b))).catch(viaImage);
   }
   /** A token's art cut round once (not every frame), at a size that stays sharp. */
   function roundArt(img) {
@@ -112031,10 +112052,10 @@ ${R} .lp-detail{padding:14px 14px 40px}${R} .lp-nav .tbtn{min-height:44px;paddin
     let p = TL.parts.get(d.id);
     if (!p) { p = { n: d.n, got: 0, bits: new Array(d.n) }; TL.parts.set(d.id, p); }
     if (d.i === 0) { p.as = d.as; p.meta = d.meta; }
-    if (p.bits[d.i] === undefined) { p.bits[d.i] = d.d; p.got++; }
+    if (p.bits[d.i] === undefined) { p.bits[d.i] = d.bin ? d.b : d.d; p.got++; }
     if (p.got < p.n) return;
     TL.parts.delete(d.id);
-    const data = p.bits.join('');
+    const data = d.bin ? new Blob(p.bits, { type: (p.meta && p.meta.mime) || 'image/webp' }) : p.bits.join('');
     if (p.as === 'tile') gotTile(p.meta, data);
     else if (p.as === 'art') pictureOf(data).then((img) => { if (img) { TL.art.set(p.meta.k, img); TL.round.set(p.meta.k, roundArt(img)); draw(); } });
     else if (p.as === 'file') gotFile(p.meta, data);
@@ -112044,13 +112065,17 @@ ${R} .lp-detail{padding:14px 14px 40px}${R} .lp-nav .tbtn{min-height:44px;paddin
       if (p.meta.empty || !data) { TL.roof.delete(k); draw(); return; }
       pictureOf(data).then((img) => { if (!img || !TL.scene || p.meta.key !== TL.scene.key) return; const old = TL.roof.get(k); if (!old || old.v <= p.meta.v) TL.roof.set(k, { img, v: p.meta.v, i: p.meta.i, j: p.meta.j }); draw(); });
     }
+    else if (p.as === 'preview') {
+      if (!TL.scene || p.meta.key !== TL.scene.key) return;
+      pictureOf(data).then((img) => { if (img && TL.scene && p.meta.key === TL.scene.key && (!TL.preview || TL.preview.v <= p.meta.v)) { TL.preview = { img, v: p.meta.v }; draw(); } });
+    }
     else if (p.as === 'seen') { try { heard({ t: 'seen', ...p.meta, ...JSON.parse(data) }); } catch (e) { /* torn */ } }
   }
   function gotScene(d) {
-    if (!d.key) { TL.scene = null; TL.tiles.clear(); TL.tokens = []; TL.fx = []; shade('The DM\'s map isn\'t open.'); draw(); return; }
+    if (!d.key) { TL.scene = null; TL.tiles.clear(); TL.preview = null; TL.tokens = []; TL.fx = []; shade('The DM\'s map isn\'t open.'); draw(); return; }
     const was = TL.scene;
     TL.scene = d;
-    if (!was || was.key !== d.key || was.k !== d.k || was.cols !== d.cols) { TL.tiles.clear(); TL.roof.clear(); TL.seen = null; TL.centred = false; TL.shown.clear(); TL.weather = null; }
+    if (!was || was.key !== d.key || was.k !== d.k || was.cols !== d.cols) { TL.tiles.clear(); TL.roof.clear(); TL.preview = null; TL.seen = null; TL.centred = false; TL.shown.clear(); TL.weather = null; }
     if (!d.roof) TL.roof.clear();
     if (d.video) animate();
     if (!was || was.map !== d.map) TL.cam = null;
@@ -112371,6 +112396,8 @@ ${R} .lp-detail{padding:14px 14px 40px}${R} .lp-nav .tbtn{min-height:44px;paddin
     g.imageSmoothingEnabled = true;
     // the map, tile by tile (a tile not here yet: dark)
     g.fillStyle = '#09090b'; g.fillRect(s.ox, s.oy, s.w, s.h);
+    // the whole map small, while its tiles come (then let go)
+    if (TL.preview) { if (TL.tiles.size >= s.cols * s.rows) TL.preview = null; else { g.imageSmoothingQuality = 'low'; g.drawImage(TL.preview.img, s.ox, s.oy, s.w, s.h); } }
     const wpp = 1 / s.k;
     // (only the tiles in view: a big map has many)
     const v0 = toWorld(r.left, r.top), v1 = toWorld(r.right, r.bottom), ts = s.tile * wpp;
