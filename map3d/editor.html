@@ -291,14 +291,15 @@ float n3(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);return mix(mix(mix(h
 float f3(vec3 p){float a=.5,s=0.;for(int i=0;i<4;i++){s+=a*n3(p);p=p*2.03+vec3(3.1,1.7,5.3);a*=.5;}return s;}
 /* Morathia's mana-storm: bands of gas that part round one great oval, curled by smaller eddies. p is measured in storm radii */
 vec2 ed(vec2 p,vec2 c,float s,float k){vec2 d=p-c;float a=k*exp(-dot(d,d)/(s*s)),S=sin(a),C=cos(a);return c+vec2(d.x*C-d.y*S,d.x*S+d.y*C);}
+/* the bands themselves, for gas that has slid x along the stream line s */
+vec2 bd(float x,float s,float vx,float t,float fi){float b=smoothstep(.2,.8,n3(vec3(s*6.5,x*.7,1.))),h=f3(vec3(x*2.4+vx*1.6,s*15.,t*.015)),g=f3(vec3(x*6.+vx*4.,s*34.,3.));return vec2(b*.55+h*.5+(g-.47)*.28*fi,b*.55+.42*n3(vec3(x*2.4+vx*1.6,s*13.,t*.015)));}
 vec4 gas(vec2 p,float t,float px){float fi=smoothstep(.012,.002,px);
-p=ed(p,vec2(-.62,.3),.2,3.4);p=ed(p,vec2(.62,.42),.17,-3.2);p=ed(p,vec2(-.5,-.42),.18,-3.6);p=ed(p,vec2(.1,-.7),.16,3.2);p=ed(p,vec2(-.1,.68),.15,3.);p=ed(p,vec2(.72,-.38),.15,3.4);p=ed(p,vec2(-.82,-.08),.13,-3.);p=ed(p,vec2(.3,.72),.11,-2.8);
+/* the small eddies wander a little and wind up and slacken, each in its own time */p=ed(p,vec2(-.62,.3)+.028*vec2(sin(t*.05+0.),cos(t*.043+0.)),.2,3.4*(1.+.16*sin(t*.061+0.)));p=ed(p,vec2(.62,.42)+.028*vec2(sin(t*.057+1.),cos(t*.048999999999999995+2.)),.17,-3.2*(1.+.16*sin(t*.106+3.)));p=ed(p,vec2(-.5,-.42)+.028*vec2(sin(t*.064+2.),cos(t*.05499999999999999+4.)),.18,-3.6*(1.+.16*sin(t*.079+6.)));p=ed(p,vec2(.1,-.7)+.028*vec2(sin(t*.07100000000000001+3.),cos(t*.061+6.)),.16,3.2*(1.+.16*sin(t*.124+9.)));p=ed(p,vec2(-.1,.68)+.028*vec2(sin(t*.078+4.),cos(t*.067+8.)),.15,3.0*(1.+.16*sin(t*.097+12.)));p=ed(p,vec2(.72,-.38)+.028*vec2(sin(t*.085+5.),cos(t*.073+10.)),.15,3.4*(1.+.16*sin(t*.06999999999999999+15.)));p=ed(p,vec2(-.82,-.08)+.028*vec2(sin(t*.092+6.),cos(t*.079+12.)),.13,-3.0*(1.+.16*sin(t*.11499999999999999+18.)));p=ed(p,vec2(.3,.72)+.028*vec2(sin(t*.099+7.),cos(t*.08499999999999999+14.)),.11,-2.8*(1.+.16*sin(t*.088+21.)));
 vec2 q=(p-vec2(.1,-.04))*vec2(1.,1.5);float R=.45,r=length(q),a=atan(q.y,q.x);
 vec2 v=vec2(f3(vec3(p*2.6,t*.02)),f3(vec3(p*2.6+7.,t*.02)))-.47;
-float s=q.y*(1.-R*R/max(r*r,R*R))+v.y*.17,x=p.x-t*.004;
-float b=n3(vec3(s*6.5,x*.7,1.)),h=f3(vec3(x*2.4+v.x*1.6,s*15.,t*.015)),g=f3(vec3(x*6.+v.x*4.,s*34.,3.));
-float T=smoothstep(.2,.8,b)*.55+h*.5+(g-.47)*.28*fi,L=smoothstep(.2,.8,b)*.55+.42*n3(vec3(x*2.4+v.x*1.6,s*13.,t*.015));
-float w=a+3.6*log(r+.09)+t*.05,z=f3(vec3(cos(w)*1.5+v.x,sin(w)*1.5+v.y,r*8.)),y=f3(vec3(cos(w)*4.,sin(w)*4.,r*24.));
+float s=q.y*(1.-R*R/max(r*r,R*R))+v.y*.17,m=smoothstep(-.1,.1,s),V=t*.012;
+/* the gas streams round the eye the way it turns: rightward over the top, leftward underneath */vec2 B_=m>.999?bd(p.x-V,s,v.x,t,fi):m<.001?bd(p.x+V+31.,s,v.x,t,fi):mix(bd(p.x+V+31.,s,v.x,t,fi),bd(p.x-V,s,v.x,t,fi),m);float T=B_.x,L=B_.y;
+float w=a+3.6*log(r+.09)+t*.1,z=f3(vec3(cos(w)*1.5+v.x,sin(w)*1.5+v.y,r*8.)),y=f3(vec3(cos(w)*4.,sin(w)*4.,r*24.));
 float I=z*.75+(y-.47)*.4*fi+.12+.25*smoothstep(.25,.0,abs(r/R-.55)),k=smoothstep(R*1.03,R*.93,r);
 L=mix(L,.7*n3(vec3(cos(w)*1.5+v.x,sin(w)*1.5+v.y,r*8.))+.3*smoothstep(.0,.3,r),k);L+=.3*exp(-pow((r/R-1.07)/.07,2.));T=mix(T,I,k);T+=.32*exp(-pow((r/R-1.07)/.06,2.))-.3*exp(-pow((r/R-.96)/.035,2.))-.4*exp(-pow(r/(R*.13),2.));
 return vec4(T,k,1.,L);}
