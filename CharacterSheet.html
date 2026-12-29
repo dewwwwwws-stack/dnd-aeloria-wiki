@@ -47412,6 +47412,7 @@ function applyMagicalSecrets() {
   renderSpellStats();
   renderSpellsActiveEffects();
   renderFeatSlotsPanel();
+  renderClassChoices();   // the picked names, where the choice was opened from
   debouncedSave();
   toast(`${_msDraft.length} spell${_msDraft.length!==1?'s':''} saved`, 'ok');
 }
@@ -102510,6 +102511,9 @@ function _lpMax(def, clsLv) {
   if (T === 'invocation-select') return cbl != null ? cbl : (def.count || 2);
   if (T === 'skill-select' || T === 'skill-select-expert') return def.count || def.maxCount || 1;
   if (T === 'dropdown' || T === 'radio') return 1;
+  // weapon masteries, and spells picked for a feature (Mystic Arcanum, Magical Secrets, Spell Mastery, Signature Spells...)
+  if (T === 'weapon-mastery') return cbl != null ? cbl : (def.count || 1);
+  if (T === 'magical-secrets') return def.minCount != null ? def.minCount : cbl != null ? cbl : (def.count || 2);
   return 0;
 }
 function _lpMaxSpellLv(cls, lv, sub) {
@@ -102883,7 +102887,8 @@ function _lpSim(L, fn, skip) {
         const fs = currentChar.featSlots || {};
         r.openSlots = r.slots.filter(s => !(fs[s.id] && fs[s.id].choice && (fs[s.id].choice !== 'feat' || fs[s.id].feat) && (fs[s.id].choice !== 'asi' || (fs[s.id].asi && fs[s.id].asi.ab1)))).length;
         const ch = currentChar.class_choices || {};
-        r.openChoices = r.choices.reduce((s, { def, n: k }) => { const v = def.type === 'invocation-select' ? (typeof parseInvocations === 'function' ? parseInvocations().filter(x => !x.fromFeat) : []) : ch[def.id];
+        r.openChoices = r.choices.reduce((s, { def, n: k }) => { const v = def.type === 'invocation-select' ? (typeof parseInvocations === 'function' ? parseInvocations().filter(x => !x.fromFeat) : []) : def.type === 'magical-secrets' && !Array.isArray(ch[def.id]) ? ((currentChar.spells || {}).featSpells || {})[def.id] || [] : ch[def.id];
+          if (def.id === 'magical_secrets') return s;   // Magical Secrets widens the lists you can prepare from: offered, never owed
           const have = Array.isArray(v) ? v.length : v ? 1 : 0; const max = _lpMax(def, r.lv); return s + Math.min(k, Math.max(0, max - have)); }, 0);   // only what this level adds
         if (r.casting) { try { r.cantHave = _getKnownSpellsForClass(r.cls, true).length; r.cantMax = getClassCantripsMax(r.cls, r.lv, r.sub) || 0; r.spHave = _getKnownSpellsForClass(r.cls, false).length; r.spMax = _wowIs(r.cls, 'wizard') ? 0 : (getClassPreparedMax(r.cls, r.lv) || 0); } catch (e) {} }
       }, -1); } catch (e) { console.warn('[level plan] open', e); }
@@ -102900,6 +102905,7 @@ function _lpPickLine(L) {
     else if (top === 'featSlots' && e.p[2] === 'feat' && e.set) out.push(e.set);
     else if (top === 'class_choices' && e.arr) e.add.forEach(x => out.push(typeof x === 'string' ? x : x.name || ''));
     else if (top === 'class_choices' && e.p.length === 2 && typeof e.set === 'string') out.push(e.set);
+    else if (top === 'spells' && e.p[1] === 'featSpells' && e.p.length === 3 && e.arr && typeof _msDefRegistry !== 'undefined' && Object.values(PHB_CLASS_CHOICES).some(a => a.some(d => d.id === e.p[2]))) e.add.forEach(k => out.push((PHB_SPELL_LIST.find(s => s.key === k) || {}).name || k));
     else if (top === 'spells' && (e.p[1] === 'known' || e.p[1] === 'spellbook') && e.arr) e.add.forEach(x => out.push(x.name || x.key)); });
   const pk = p.picks[L]; if (pk) { Object.values(pk.choices || {}).forEach(v => (Array.isArray(v) ? v : [v]).forEach(x => x && out.push(x))); Object.values(pk.feats || {}).forEach(d => d.feat && out.push(d.feat)); }
   return [...new Set(out.filter(Boolean))].join(' · ');
