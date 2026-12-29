@@ -4152,13 +4152,12 @@ body.preview-readonly #mi-detail-edit-row * {
       <div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap">
         <div style="font-family:var(--font-heading);font-size:18px;color:var(--text);letter-spacing:1px">Table</div>
         <div id="tl-sub" style="font-family:var(--font-ui);font-size:11px;color:var(--text3)">Looking for the table…</div>
-        <button class="tbtn" id="tl-full" style="margin-left:auto">⛶ Full screen</button>
+        <span style="margin-left:auto;display:flex;gap:6px"><button class="tbtn" id="tl-me" title="Centre the view on your token">◎ Find me</button><button class="tbtn" id="tl-fit" title="See the whole map">▢ Whole map</button><button class="tbtn" id="tl-full">⛶ Full screen</button></span>
       </div>
       <div class="tl-row">
         <div id="tl-host">
           <canvas id="tl-canvas" style="position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:pointer"></canvas>
-          <canvas id="tl-over" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none"></canvas>
-          <div id="tl-shade" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#aaa;font-family:var(--font-ui);font-size:13px;pointer-events:none">Waiting for the DM's player window…</div>
+          <div id="tl-shade" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#aaa;font-family:var(--font-ui);font-size:13px;pointer-events:none">Waiting for the DM's table…</div>
           <div id="tl-aim"><span id="tl-aim-text"></span><button class="tbtn" id="tl-aim-done">Done</button><button class="tbtn" id="tl-aim-cancel">Cancel</button></div>
           <div id="tl-note" style="position:absolute;left:50%;bottom:16px;transform:translateX(-50%);background:rgba(0,0,0,.75);color:#fff;padding:6px 12px;border-radius:8px;font-family:var(--font-ui);font-size:12px;opacity:0;transition:opacity .3s;pointer-events:none;z-index:3"></div>
         </div>
@@ -111678,17 +111677,21 @@ ${R} .lp-detail{padding:14px 14px 40px}${R} .lp-nav .tbtn{min-height:44px;paddin
 <script>
 // ═══════════════════════════════════════════════════════════
 // TABLE PAGE (Atlas Table Link)
-// While the DM has the table link on in Obsidian (Dorenia Tools), a signed-in player sees
-// Atlas's player window here, live and exactly as it is, and can drag their own token on it.
-// The DM's side posts table/session.json on the data branch; the handshake goes through the
-// live channel it names; the picture comes straight from the DM's computer (WebRTC).
+// While the DM has the table link on in Obsidian (Dorenia Tools), a signed-in player sees the scene of Atlas's
+// player window here, drawn in this page: the map (with whatever they may not see already painted over by the
+// DM's computer), the grid, the tokens players are shown, where the party sees now, and Combat+'s areas, sharp
+// at any zoom and with a view of their own. They drag their own token, and attack and cast with Combat+.
+// The DM's side posts table/session.json on the data branch; the handshake goes through the live channel it
+// names; then this page and the DM's computer talk directly (WebRTC).
 // ═══════════════════════════════════════════════════════════
 (function () {
   const TL = {
     peer: 'p-' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36),
     session: null, channelName: '', ch: null, pc: null, dc: null, charId: '',
-    look: { window: false, rotation: 0 }, video: null, canvas: null, drawing: false,
-    pointers: new Map(), actions: [], actWhy: '', aiming: null, hover: null, helloAt: 0, lastDm: 0, checkTimer: 0, noteTimer: 0, typedCode: ''
+    look: { window: false },
+    scene: null, tiles: new Map(), seen: null, tokens: [], mine: new Set(), fx: [], art: new Map(), parts: new Map(), files: new Map(), media: new Map(), shown: new Map(), mapVideo: null, roof: new Map(), weather: null, drops: [], turns: null, rolls: [],
+    cam: null, canvas: null, presses: new Map(), drag: null, actions: [], actWhy: '', aiming: null, hover: null,
+    helloAt: 0, lastDm: 0, checkTimer: 0, noteTimer: 0, typedCode: '', queued: false
   };
   window._tableLink = TL;
   const $ = (id) => document.getElementById(id);
@@ -111701,7 +111704,7 @@ ${R} .lp-detail{padding:14px 14px 40px}${R} .lp-nav .tbtn{min-height:44px;paddin
     'paused': 'The game is paused.',
     'no-window': 'The DM\'s player window is closed.',
     'no-scene': 'The DM\'s map isn\'t open.',
-    'cant-check': 'Your token can\'t be found on the picture right now.',
+    'cant-check': 'The DM\'s player window can\'t take that right now.',
     'casting-off': 'The DM has turned off attacking and casting from laptops.',
     'no-combat': 'Combat+ isn\'t running on the DM\'s computer.',
     'combat-unfit': 'Casting is off: the DM\'s Combat+ needs a Table Link update.',
@@ -111716,6 +111719,7 @@ ${R} .lp-detail{padding:14px 14px 40px}${R} .lp-nav .tbtn{min-height:44px;paddin
     el.textContent = text; el.style.opacity = text ? '1' : '0';
     clearTimeout(TL.noteTimer); if (text) TL.noteTimer = setTimeout(() => { el.style.opacity = '0'; }, 2600);
   }
+  function shade(text) { const el = $('tl-shade'); if (!el) return; el.style.display = text ? 'flex' : 'none'; el.textContent = text || ''; }
   function showTab(on) {
     const tab = $('tab-table'); if (!tab) return;
     tab.style.display = on ? '' : 'none';
@@ -111754,12 +111758,12 @@ ${R} .lp-detail{padding:14px 14px 40px}${R} .lp-nav .tbtn{min-height:44px;paddin
     TL.channelName = name; TL.joinedAt = Date.now();
     const ch = TL.ch = sb.channel(name, { config: { broadcast: { self: false } } });
     const mine = (p) => p && p.to === TL.peer;
-    ch.on('broadcast', { event: 'dm_here' }, ({ payload }) => { TL.lastDm = Date.now(); if (!TL.pc || ['failed', 'closed'].includes(TL.pc.connectionState)) hello(); });
+    ch.on('broadcast', { event: 'dm_here' }, () => { TL.lastDm = Date.now(); if (!TL.pc || ['failed', 'closed'].includes(TL.pc.connectionState)) hello(); });
     ch.on('broadcast', { event: 'offer' }, ({ payload }) => { if (mine(payload)) answer(payload.sdp, payload.ice); });
     ch.on('broadcast', { event: 'ice' }, ({ payload }) => { if (mine(payload) && TL.pc && payload.c) TL.pc.addIceCandidate(payload.c).catch(() => {}); });
-    ch.on('broadcast', { event: 'refused' }, ({ payload }) => { if (mine(payload)) note(WHY[payload.why] || ''); });
+    ch.on('broadcast', { event: 'refused' }, ({ payload }) => { if (mine(payload)) heard({ t: 'refused', ...payload }); });
     ch.on('broadcast', { event: 'closed' }, ({ payload }) => { if (mine(payload)) { dropPc(); setTimeout(hello, 1500); } });
-    ch.on('broadcast', { event: 'end' }, () => { dropPc(); sub('The DM stopped the table.'); TL.lastDm = 0; });
+    ch.on('broadcast', { event: 'end' }, () => { dropPc(); sub('The DM stopped the table.'); TL.lastDm = 0; gotScene({ key: '' }); shade('The DM stopped the table.'); TL.turns = null; TL.weather = null; drawActions(); });
     ch.subscribe((status) => {
       if (status === 'SUBSCRIBED') { sub('Looking for the DM…'); hello(); }
       else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') sub('Live connection lost. Trying again…');
@@ -111775,14 +111779,25 @@ ${R} .lp-detail{padding:14px 14px 40px}${R} .lp-nav .tbtn{min-height:44px;paddin
     const servers = Array.isArray(ice) ? ice.filter((x) => x && x.urls) : [{ urls: 'stun:stun.l.google.com:19302' }];
     const pc = TL.pc = new RTCPeerConnection({ iceServers: servers });
     pc.onicecandidate = (e) => { if (e.candidate && TL.ch) TL.ch.send({ type: 'broadcast', event: 'ice', payload: { from: TL.peer, c: e.candidate.toJSON() } }); };
-    pc.ontrack = (e) => { const v = video(); v.srcObject = e.streams[0] || new MediaStream([e.track]); v.play().catch(() => {}); startDrawing(); };
+    pc.ontrack = (e) => {
+      // a moving map's live picture (what players may not see already painted over by the DM's computer)
+      const v = TL.mapVideo || (TL.mapVideo = document.createElement('video'));
+      v.muted = true; v.playsInline = true; v.autoplay = true;
+      v.srcObject = e.streams && e.streams[0] ? e.streams[0] : new MediaStream([e.track]);
+      v.play().catch(() => {});
+      animate();
+    };
     pc.ondatachannel = (e) => { TL.dc = e.channel; TL.dc.onmessage = (m) => { let d; try { d = JSON.parse(m.data); } catch (x) { return; } heard(d); }; };
     pc.onconnectionstatechange = () => {
       const s = pc.connectionState;
-      if (s === 'connected') sub('Live: the DM\'s player window. Drag your token to move it.');
+      if (s === 'connected') sub('Live. Drag your token to move it; drag the map to look around, scroll or pinch to zoom.');
       else if (s === 'connecting') sub('Connecting to the DM…');
       else if (s === 'failed') { sub('Couldn\'t reach the DM\'s computer. Trying again…'); dropPc(); setTimeout(hello, 3000); }
-      else if (s === 'disconnected') sub('Connection to the DM interrupted…');
+      else if (s === 'disconnected') {
+        sub('Connection to the DM interrupted…');
+        // (a connection that doesn't come back by itself, after a lid was shut or the Wi-Fi changed: made again)
+        setTimeout(() => { if (TL.pc === pc && pc.connectionState === 'disconnected') { dropPc(); TL.helloAt = 0; hello(); } }, 8000);
+      }
     };
     try {
       await pc.setRemoteDescription(sdp);
@@ -111792,22 +111807,559 @@ ${R} .lp-detail{padding:14px 14px 40px}${R} .lp-nav .tbtn{min-height:44px;paddin
       sub('Connecting to the DM…');
     } catch (e) { console.warn('[table] could not answer the DM', e); sub('Couldn\'t connect to the DM.'); }
   }
+  function send(m) { if (TL.dc && TL.dc.readyState === 'open') TL.dc.send(JSON.stringify(m)); }
+
+  // ----- What the DM's computer sends -----
   function heard(d) {
-    if (d.t === 'look') {
-      TL.look = d;
-      const shade = $('tl-shade');
-      if (shade) { shade.style.display = d.window ? 'none' : 'flex'; shade.textContent = d.window ? '' : 'The DM\'s player window is closed.'; }
-    } else if (d.t === 'refused') { note(WHY[d.why] || ''); if (d.cast) endAim(); }
-    else if (d.t === 'actions') { TL.actions = Array.isArray(d.actions) ? d.actions : []; TL.actWhy = d.why || ''; drawActions(); }
-    else if (d.t === 'aim') startAim(d);
-    else if (d.t === 'cast') { const a = TL.actions.find((x) => x.key === d.key); note(`${a ? a.name : 'Done'}${d.made ? '' : ' (nothing placed)'}`); endAim(); }
-    if (d.t === 'look' && d.view && TL.aiming) TL.aiming.view = d.view;
+    switch (d.t) {
+      case 'part': return part(d);
+      case 'look':
+        TL.look = d;
+        shade(!d.window ? 'The DM\'s player window is closed.' : !TL.scene ? 'Waiting for the map…' : '');
+        return;
+      case 'scene': return gotScene(d);
+      case 'seen':
+        if (!TL.scene || d.key !== TL.scene.key) return;
+        {
+          const seen = TL.seen = { all: !!d.all, none: !!d.none, img: null, glow: null, flick: Array.isArray(d.flick) ? d.flick : [] };
+          if (seen.flick.length) animate();
+          if (d.d) { const img = new Image(); img.onload = () => { if (TL.seen === seen) { seen.img = img; draw(); } }; img.src = d.d; }
+          if (d.glow) { const img = new Image(); img.onload = () => { if (TL.seen === seen) { seen.glow = img; draw(); } }; img.src = d.glow; }
+        }
+        return draw();
+      case 'tokens':
+        if (!TL.scene || d.key !== TL.scene.key) return;
+        glideTo(Array.isArray(d.list) ? d.list : []);
+        TL.mine = new Set(Array.isArray(d.mine) ? d.mine : []);
+        TL.cell = Number(d.cell) || 70;
+        for (const t of TL.tokens) if (t.a && !TL.art.has(t.a)) { TL.art.set(t.a, null); send({ t: 'art?', k: t.a }); }
+        if (TL.drag && !TL.presses.size) TL.drag = null;
+        if (!TL.centred && TL.mine.size) centreOnMe(); else draw();
+        return;
+      case 'fx':
+        if (!TL.scene || d.key !== TL.scene.key) return;
+        TL.fx = Array.isArray(d.list) ? d.list : [];
+        syncMedia();
+        return draw();
+      case 'refused': {
+        if (d.id !== undefined && TL.drag && TL.drag.id === d.id) { TL.drag = null; draw(); }
+        note(WHY[d.why] || '');
+        if (d.cast) endAim();
+        return;
+      }
+      case 'took': return;
+      case 'weather':
+        if (!TL.scene || d.key !== TL.scene.key) return;
+        TL.weather = d.kind ? d : null; TL.drops = []; animate(); return draw();
+      case 'turns': TL.turns = d.on ? d : null; for (const e of (TL.turns && TL.turns.list) || []) if (e.img && !TL.art.has(e.img)) { TL.art.set(e.img, null); send({ t: 'art?', k: e.img }); } return drawActions();
+      case 'roll': return showRoll(d);
+      case 'nofile': { const f = TL.files.get(d.k); if (f) f.state = 'none'; return; }
+      case 'actions': TL.actions = Array.isArray(d.actions) ? d.actions : []; TL.actWhy = d.why || ''; return drawActions();
+      case 'aim': return startAim(d);
+      case 'cast': { const a = TL.actions.find((x) => x.key === d.key); note(`${a ? a.name : 'Done'}${d.made ? '' : ' (nothing placed)'}`); return endAim(); }
+    }
+  }
+  /** Something sent in pieces (a tile, a token's art): put back together, then taken. */
+  function part(d) {
+    let p = TL.parts.get(d.id);
+    if (!p) { p = { n: d.n, got: 0, bits: new Array(d.n) }; TL.parts.set(d.id, p); }
+    if (d.i === 0) { p.as = d.as; p.meta = d.meta; }
+    if (p.bits[d.i] === undefined) { p.bits[d.i] = d.d; p.got++; }
+    if (p.got < p.n) return;
+    TL.parts.delete(d.id);
+    const data = p.bits.join('');
+    if (p.as === 'tile') gotTile(p.meta, data);
+    else if (p.as === 'art') { const img = new Image(); img.onload = () => { TL.art.set(p.meta.k, img); draw(); }; img.src = data; }
+    else if (p.as === 'file') gotFile(p.meta, data);
+    else if (p.as === 'rtile') {
+      if (!TL.scene || p.meta.key !== TL.scene.key) return;
+      const k = `${p.meta.i},${p.meta.j}`;
+      if (p.meta.empty || !data) { TL.roof.delete(k); draw(); return; }
+      const img = new Image(); img.onload = () => { const old = TL.roof.get(k); if (!old || old.v <= p.meta.v) TL.roof.set(k, { img, v: p.meta.v, i: p.meta.i, j: p.meta.j }); draw(); }; img.src = data;
+    }
+    else if (p.as === 'seen') { try { heard({ t: 'seen', ...p.meta, ...JSON.parse(data) }); } catch (e) { /* torn */ } }
+  }
+  function gotScene(d) {
+    if (!d.key) { TL.scene = null; TL.tiles.clear(); TL.tokens = []; TL.fx = []; shade('The DM\'s map isn\'t open.'); draw(); return; }
+    const was = TL.scene;
+    TL.scene = d;
+    if (!was || was.key !== d.key || was.k !== d.k || was.cols !== d.cols) { TL.tiles.clear(); TL.roof.clear(); TL.seen = null; TL.centred = false; TL.shown.clear(); TL.weather = null; }
+    if (!d.roof) TL.roof.clear();
+    if (d.video) animate();
+    if (!was || was.map !== d.map) TL.cam = null;
+    shade(TL.look.window ? '' : 'The DM\'s player window is closed.');
+    if (!TL.cam) fit();
+    draw();
+  }
+  function gotTile(m, data) {
+    if (!TL.scene || m.key !== TL.scene.key) return;
+    const img = new Image();
+    img.onload = () => {
+      const k = `${m.i},${m.j}`, old = TL.tiles.get(k);
+      if (!old || old.v <= m.v) TL.tiles.set(k, { img, v: m.v, i: m.i, j: m.j });
+      draw();
+    };
+    img.src = data;
+  }
+
+  // ----- The view: the laptop's own camera over the map -----
+  /** `cam`: the world point at the box's centre and laptop pixels per world pixel. */
+  function box() { const c = TL.canvas; return c ? c.getBoundingClientRect() : null; }
+  function toScreen(w) { const r = box(), c = TL.cam; return { x: r.left + r.width / 2 + (w.x - c.x) * c.z, y: r.top + r.height / 2 + (w.y - c.y) * c.z }; }
+  function toWorld(x, y) { const r = box(), c = TL.cam; return { x: c.x + (x - r.left - r.width / 2) / c.z, y: c.y + (y - r.top - r.height / 2) / c.z }; }
+  function fit() {
+    const r = box(), s = TL.scene; if (!r || !s || !r.width) return;
+    TL.cam = { x: s.ox + s.w / 2, y: s.oy + s.h / 2, z: Math.min(r.width / s.w, r.height / s.h) };
+  }
+  function limits() {
+    const r = box(), s = TL.scene; if (!r || !s) return { min: 0.05, max: 8 };
+    return { min: Math.min(r.width / s.w, r.height / s.h) * 0.5, max: Math.max(4, 8 * (s.k || 1)) };
+  }
+  function zoomAt(f, x, y) {
+    if (!TL.cam) return;
+    const before = toWorld(x, y), L = limits();
+    TL.cam.z = Math.max(L.min, Math.min(L.max, TL.cam.z * f));
+    const after = toWorld(x, y);
+    TL.cam.x += before.x - after.x; TL.cam.y += before.y - after.y;
+    clampCam(); draw();
+  }
+  function clampCam() {
+    const s = TL.scene, c = TL.cam; if (!s || !c) return;
+    c.x = Math.max(s.ox, Math.min(s.ox + s.w, c.x)); c.y = Math.max(s.oy, Math.min(s.oy + s.h, c.y));
+  }
+  function centreOnMe() {
+    const t = TL.tokens.find((x) => TL.mine.has(x.id)); const r = box();
+    if (!t || !r || !TL.scene || !r.width) { draw(); return; }
+    TL.centred = true;
+    TL.cam = { x: t.x, y: t.y, z: Math.max(limits().min, Math.min(r.width, r.height) / ((TL.cell || 70) * 14)) };
+    clampCam(); draw();
+  }
+
+  // ----- Tokens glide to where they're moved, as on the TV -----
+  const GLIDE = 200;
+  function glideTo(list) {
+    const now = performance.now();
+    for (const t of list) {
+      const was = TL.shown.get(t.id);
+      if (!was) { TL.shown.set(t.id, { x: t.x, y: t.y, fx: t.x, fy: t.y, tx: t.x, ty: t.y, t0: 0 }); continue; }
+      if (was.tx === t.x && was.ty === t.y) continue;
+      const cur = shownAt(t.id, now);
+      Object.assign(was, { fx: cur.x, fy: cur.y, tx: t.x, ty: t.y, t0: now });
+      // (far: a jump, not a slide across the map)
+      if (Math.hypot(t.x - cur.x, t.y - cur.y) > (TL.cell || 70) * 12) Object.assign(was, { fx: t.x, fy: t.y });
+      TL.gliding = true;
+    }
+    const ids = new Set(list.map((t) => t.id));
+    for (const id of [...TL.shown.keys()]) if (!ids.has(id)) TL.shown.delete(id);
+    TL.tokens = list;
+    if (TL.gliding) animate();
+  }
+  function shownAt(id, now) {
+    const g = TL.shown.get(id);
+    if (!g) return null;
+    const k = g.t0 ? Math.min(1, (now - g.t0) / GLIDE) : 1, e = 1 - Math.pow(1 - k, 3);
+    return { x: g.fx + (g.tx - g.fx) * e, y: g.fy + (g.ty - g.fy) * e, done: k >= 1 };
+  }
+
+  // ----- Combat+'s animations: their files, kept on this laptop, and where they're drawn -----
+  const DB = { db: null };
+  function idb() {
+    if (DB.db) return DB.db;
+    DB.db = new Promise((res) => {
+      try { const r = indexedDB.open('table-link', 1); r.onupgradeneeded = () => r.result.createObjectStore('files'); r.onsuccess = () => res(r.result); r.onerror = () => res(null); } catch (e) { res(null); }
+    });
+    return DB.db;
+  }
+  async function kept(k) { const db = await idb(); if (!db) return null; return new Promise((res) => { try { const q = db.transaction('files').objectStore('files').get(k); q.onsuccess = () => res(q.result || null); q.onerror = () => res(null); } catch (e) { res(null); } }); }
+  async function keep(k, v) { const db = await idb(); if (!db) return; try { db.transaction('files', 'readwrite').objectStore('files').put(v, k); } catch (e) { /* full */ } }
+  /** The file of an animation: kept from before, or asked of the DM's computer once. */
+  function fileOf(k) {
+    let f = TL.files.get(k);
+    if (f) return f;
+    f = { state: 'asking', url: '', mime: '', name: '' };
+    TL.files.set(k, f);
+    kept(k).then((v) => {
+      if (v && v.blob) { f.url = URL.createObjectURL(v.blob); f.mime = v.mime; f.name = v.name || ''; f.state = 'ready'; syncMedia(); draw(); }
+      else send({ t: 'file?', k });
+    });
+    return f;
+  }
+  function gotFile(m, data) {
+    const f = TL.files.get(m.k) || {};
+    try {
+      const bin = atob(data), bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const blob = new Blob([bytes], { type: m.mime || 'application/octet-stream' });
+      f.url = URL.createObjectURL(blob); f.mime = m.mime; f.name = m.name || ''; f.state = 'ready';
+      TL.files.set(m.k, f);
+      keep(m.k, { blob, mime: m.mime, name: m.name || '' });
+      syncMedia(); draw();
+    } catch (e) { f.state = 'none'; }
+  }
+  /** One playing copy of its animation per effect (each starts when it was cast); gone with the effect. */
+  function syncMedia() {
+    const live = new Set();
+    for (const e of TL.fx) {
+      if (!e.file) continue;
+      live.add(e.id);
+      const f = fileOf(e.file);
+      let m = TL.media.get(e.id);
+      if (m && m.file === e.file) continue;
+      if (f.state !== 'ready') continue;
+      const video = /^video\//.test(f.mime);
+      const el = video ? document.createElement('video') : new Image();
+      if (video) { el.muted = true; el.playsInline = true; el.loop = !!e.lasting; el.autoplay = true; el.preload = 'auto'; }
+      m = { el, file: e.file, name: f.name, video, feet: Number((/(\d+)\s*ft/i.exec(f.name) || [])[1] || 0) || 0, ended: false };
+      if (video) { el.addEventListener('ended', () => { m.ended = true; draw(); }); el.src = f.url; el.play().catch(() => {}); }
+      else { el.onload = () => draw(); el.src = f.url; }
+      TL.media.set(e.id, m);
+    }
+    for (const [id, m] of TL.media) if (!live.has(id)) { try { if (m.video) { m.el.pause(); m.el.removeAttribute('src'); m.el.load(); } } catch (e) {} TL.media.delete(id); }
+    animate();
+  }
+  /** Keeps drawing while anything moves: a moving map, an animation playing, a token gliding to its new place. */
+  function animate() {
+    if (TL.animating) return;
+    TL.animating = true;
+    const step = () => {
+      const moving = (TL.mapVideo && TL.scene && TL.scene.video) || [...TL.media.values()].some((m) => m.video && !m.ended) || TL.gliding || !!TL.weather || !!(TL.seen && TL.seen.flick && TL.seen.flick.length);
+      if (!moving || document.visibilityState !== 'visible') { TL.animating = false; if (moving) setTimeout(animate, 500); return; }
+      paint();
+      requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }
+  // Combat+'s sums for where an effect's animation lies (its box): the same as on the TV
+  const CONE = 53.13;
+  const half = (a) => ((Math.min(170, Math.max(1, a || CONE)) / 2) * Math.PI) / 180;
+  const turnBy = (p, a) => ({ x: p.x * Math.cos(a) - p.y * Math.sin(a), y: p.x * Math.sin(a) + p.y * Math.cos(a) });
+  function placeOf(e) {
+    if (!e.token || !e.tok) return { at: e.at || { x: e.x, y: e.y }, dir: e.dir };
+    const rot = e.turn ? e.tok.rot || 0 : 0, off = e.offset ? turnBy(e.offset, rot) : { x: 0, y: 0 };
+    return { at: { x: e.tok.x + off.x, y: e.tok.y + off.y }, dir: e.dir === undefined || e.dir === null ? undefined : e.dir + rot };
+  }
+  function boxOf(e, sc, art) {
+    const ppf = (sc.cell > 0 ? sc.cell : 70) / (sc.feetPerCell > 0 ? sc.feetPerCell : 5);
+    const p = placeOf(e), at = p.at, dir = p.dir || 0;
+    const spin = (e.spin || 0) + (e.token && e.turn && e.tok ? e.tok.rot || 0 : 0);
+    const r = e.tok ? e.tok.r : sc.cell / 2;
+    switch (e.shape) {
+      case 'radius': { const d = 2 * e.size * ppf; return { cx: at.x, cy: at.y, w: d, h: d, rot: e.square || e.reach ? 0 : spin }; }
+      case 'emanation': { const onC = !!e.token && (!!e.on || !(e.size > 0)); const d = 2 * (onC ? r + Math.max(e.size * ppf, r * 0.3) : e.size * ppf + r); return { cx: at.x, cy: at.y, w: d, h: d, rot: e.square || e.reach ? 0 : spin }; }
+      case 'cube': { const side = e.size * ppf; if (e.dir === undefined || e.dir === null) return { cx: at.x, cy: at.y, w: side, h: side, rot: spin }; const off = r + side / 2; return { cx: at.x + Math.cos(dir) * off, cy: at.y + Math.sin(dir) * off, w: side, h: side, rot: dir }; }
+      case 'cone': { const len = e.size * ppf; return { cx: at.x + Math.cos(dir) * len / 2, cy: at.y + Math.sin(dir) * len / 2, w: len, h: e.coneRound ? 2 * len * Math.sin(half(e.angle)) : 2 * len * Math.tan(half(e.angle)), rot: dir }; }
+      case 'line': { const len = e.size * ppf; let h = (e.width || sc.feetPerCell) * ppf; if (art && art.aspect > 0) h = ((art.feet > 0 ? art.feet : e.size) / art.aspect) * ppf; return { cx: at.x + Math.cos(dir) * len / 2, cy: at.y + Math.sin(dir) * len / 2, w: len, h, rot: dir }; }
+    }
+    return { cx: at.x, cy: at.y, w: 0, h: 0, rot: 0 };
+  }
+  function wallPieces(e, sc) {
+    const ppf = (sc.cell > 0 ? sc.cell : 70) / (sc.feetPerCell > 0 ? sc.feetPerCell : 5);
+    const at = placeOf(e).at, rot = e.token && e.turn && e.tok ? e.tok.rot || 0 : 0;
+    const pts = (e.points && e.points.length ? e.points : [{ x: 0, y: 0 }]).map((p) => { const q = turnBy(p, rot); return { x: at.x + q.x, y: at.y + q.y }; });
+    const th = Math.max(e.width || sc.feetPerCell / 5, sc.feetPerCell) * ppf;
+    const out = [], n = e.closed && pts.length > 2 ? pts.length : pts.length - 1;
+    for (let i = 0; i < n; i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; const len = Math.hypot(b.x - a.x, b.y - a.y); if (len >= 0.5) out.push({ cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, w: len, h: th, rot: Math.atan2(b.y - a.y, b.x - a.x) }); }
+    return { pts, pieces: out };
+  }
+  /** An effect's animation, drawn in its box (a cone's kept inside its cone); false when it has none to draw yet. */
+  function animation(g, e) {
+    const m = e.file ? TL.media.get(e.id) : null;
+    if (!m) return false;
+    const el = m.el, w0 = m.video ? el.videoWidth : el.naturalWidth, h0 = m.video ? el.videoHeight : el.naturalHeight;
+    if (!w0 || !h0) return !!(m.video && el.readyState < 2);
+    if (m.video && m.ended && !e.lasting) return true;
+    const sc = (TL.scene && TL.scene.scale) || { cell: TL.cell || 70, feetPerCell: 5 };
+    const art = { aspect: w0 / h0, feet: m.feet };
+    const alpha = e.alpha > 0 ? Math.min(1, e.alpha) : 1;
+    const put = (b, clipCone) => {
+      g.save(); g.translate(b.cx, b.cy); g.rotate(b.rot || 0); g.globalAlpha = alpha;
+      if (clipCone) { g.beginPath(); g.moveTo(-b.w / 2, 0); g.lineTo(b.w / 2, -b.h * 0.54); g.lineTo(b.w / 2, b.h * 0.54); g.closePath(); g.clip(); }
+      g.drawImage(el, -b.w / 2, -b.h / 2, b.w, b.h);
+      g.restore();
+    };
+    if (e.shape === 'wall') {
+      const { pts, pieces } = wallPieces(e, sc);
+      if (e.closed && /(ring|circle|sphere)/i.test(m.name || '') && pts.length > 2) {
+        const cx = pts.reduce((t, p) => t + p.x, 0) / pts.length, cy = pts.reduce((t, p) => t + p.y, 0) / pts.length;
+        const d = 2 * Math.max(...pts.map((p) => Math.hypot(p.x - cx, p.y - cy))) + (pieces[0] ? pieces[0].h : 0);
+        put({ cx, cy, w: d, h: d, rot: 0 });
+      } else for (const b of pieces) {
+        // repeated along a long stretch at the art's own proportions, overlapping a little
+        const tile = b.h * art.aspect, n = Math.max(1, Math.round((b.w - 0.18 * tile) / (0.82 * tile))), step = n > 1 ? (b.w - tile) / (n - 1) : 0;
+        for (let i = 0; i < n; i++) { const off = n > 1 ? -b.w / 2 + tile / 2 + i * step : 0; put({ cx: b.cx + Math.cos(b.rot) * off, cy: b.cy + Math.sin(b.rot) * off, w: n > 1 ? tile : b.w, h: b.h, rot: b.rot }); }
+      }
+      return true;
+    }
+    put(boxOf(e, sc, art), e.shape === 'cone');
+    return true;
+  }
+
+  // ----- Weather: what the scene has, blown the way its wind blows -----
+  const LOOK = {
+    rain: { n: 900, len: 1.0, speed: 1.6, colour: 'rgba(180,200,230,0.55)', w: 1.1 },
+    snow: { n: 600, len: 0, speed: 0.35, colour: 'rgba(255,255,255,0.85)', w: 2.4 },
+    embers: { n: 260, len: 0, speed: 0.25, colour: 'rgba(255,140,40,0.9)', w: 2.2, glow: true },
+    sand: { n: 900, len: 0.5, speed: 1.1, colour: 'rgba(210,180,120,0.45)', w: 1.4 },
+    clouds: { n: 14, len: 0, speed: 0.08, colour: 'rgba(40,40,50,0.16)', w: 0, cloud: true },
+    mist: { n: 18, len: 0, speed: 0.05, colour: 'rgba(220,225,235,0.12)', w: 0, cloud: true }
+  };
+  function weather(g, z, v0, v1) {
+    const W = TL.weather, L = LOOK[W.kind]; if (!L) return;
+    const now = performance.now(), dt = Math.min(0.1, (now - (TL.lastWeather || now)) / 1000); TL.lastWeather = now;
+    const vw = v1.x - v0.x, vh = v1.y - v0.y;
+    const n = Math.round(L.n * (0.15 + 0.85 * W.density));
+    // particles live in the view (screen-sized), so they look the same at any zoom
+    const ang = (W.direction - 90) * Math.PI / 180, wind = 0.3 + W.speed * 1.4;
+    const fall = W.kind === 'rain' || W.kind === 'snow' || W.kind === 'sand' ? 1 : 0;
+    const vx = Math.cos(ang) * wind, vy = Math.sin(ang) * wind + (W.kind === 'embers' ? -0.6 : fall * 0.8);
+    const unit = Math.max(vw, vh);
+    while (TL.drops.length < n) TL.drops.push({ x: Math.random(), y: Math.random(), s: 0.5 + Math.random(), p: Math.random() * 6.28 });
+    if (TL.drops.length > n) TL.drops.length = n;
+    g.save();
+    for (const d of TL.drops) {
+      d.x += vx * L.speed * d.s * dt * 0.35; d.y += vy * L.speed * d.s * dt * 0.35;
+      if (W.kind === 'snow' || W.kind === 'embers') d.x += Math.sin(now / 900 + d.p) * dt * 0.02;
+      d.x = ((d.x % 1) + 1) % 1; d.y = ((d.y % 1) + 1) % 1;
+      const x = v0.x + d.x * vw, y = v0.y + d.y * vh;
+      if (L.cloud) {
+        const r = unit * (0.12 + d.s * 0.12);
+        const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, L.colour); gr.addColorStop(1, 'rgba(0,0,0,0)');
+        g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2); continue;
+      }
+      if (L.glow) { g.globalAlpha = 0.5 + 0.5 * Math.sin(now / 200 + d.p); g.globalCompositeOperation = 'lighter'; }
+      g.strokeStyle = g.fillStyle = L.colour;
+      if (L.len) { const l = (L.len * 14 * d.s) / z; g.lineWidth = L.w / z; g.beginPath(); g.moveTo(x, y); g.lineTo(x - vx * l, y - vy * l); g.stroke(); }
+      else { g.beginPath(); g.arc(x, y, (L.w * d.s) / z, 0, Math.PI * 2); g.fill(); }
+      g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
+    }
+    g.restore();
+  }
+  // ----- Lights that flicker, pulse or smoulder, as Atlas animates them -----
+  function flickerAt(kind, t, seed) {
+    const n = (f) => Math.sin(t * f + seed) * 0.5 + Math.sin(t * f * 2.7 + seed * 1.7) * 0.3 + Math.sin(t * f * 6.1 + seed * 0.3) * 0.2;
+    switch (kind) {
+      case 'torch': return 0.55 + 0.45 * n(7);
+      case 'candle': return 0.6 + 0.4 * n(4.5);
+      case 'pulse': return 0.5 + 0.5 * Math.sin(t * 2.2 + seed);
+      case 'magic': return 0.5 + 0.5 * Math.sin(t * 1.4 + seed) * Math.sin(t * 3.3 + seed);
+      case 'smoulder': return 0.5 + 0.5 * n(1.6);
+      default: return 0.5;
+    }
+  }
+  function flicker(g, z, W, H) {
+    const s = TL.scene, o = TL.flk || (TL.flk = document.createElement('canvas'));
+    if (o.width !== W || o.height !== H) { o.width = W; o.height = H; }
+    const fg = o.getContext('2d');
+    fg.setTransform(1, 0, 0, 1, 0, 0); fg.clearRect(0, 0, W, H);
+    fg.setTransform(z, 0, 0, z, W / 2 - TL.cam.x * z, H / 2 - TL.cam.y * z);
+    const t = performance.now() / 1000;
+    fg.globalCompositeOperation = 'lighter';
+    for (const l of TL.seen.flick) {
+      const a = flickerAt(l.anim, t, l.seed) * 0.45;
+      const gr = fg.createRadialGradient(l.x, l.y, 0, l.x, l.y, Math.max(1, l.r));
+      gr.addColorStop(0, `rgba(${l.rgb},${a})`); gr.addColorStop(1, `rgba(${l.rgb},0)`);
+      fg.fillStyle = gr; fg.fillRect(l.x - l.r, l.y - l.r, l.r * 2, l.r * 2);
+    }
+    // only where the party sees
+    if (TL.seen.img) { fg.globalCompositeOperation = 'destination-in'; fg.drawImage(TL.seen.img, s.ox, s.oy, s.w, s.h); fg.globalCompositeOperation = 'source-over'; }
+    g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'screen'; g.drawImage(o, 0, 0); g.restore();
+  }
+  // ----- Dice rolls, as the player window shows them -----
+  function showRoll(d) {
+    const host = $('tl-host'); if (!host) return;
+    let box2 = $('tl-rolls');
+    if (!box2) { box2 = document.createElement('div'); box2.id = 'tl-rolls'; box2.style.cssText = 'position:absolute;right:10px;top:10px;display:flex;flex-direction:column;gap:6px;z-index:4;pointer-events:none;max-width:260px'; host.appendChild(box2); }
+    const el = document.createElement('div');
+    el.style.cssText = 'background:rgba(10,10,14,.88);color:#fff;border:1px solid rgba(255,255,255,.15);border-radius:10px;padding:8px 10px;font-family:var(--font-ui,sans-serif);font-size:12px;transition:opacity .4s;box-shadow:0 4px 14px rgba(0,0,0,.4)';
+    const top = document.createElement('div'); top.style.cssText = 'display:flex;justify-content:space-between;gap:10px;align-items:baseline';
+    const who = document.createElement('span'); who.style.cssText = 'opacity:.75'; who.textContent = [d.who, d.what].filter(Boolean).join(' · ') || 'Roll';
+    const tot = document.createElement('b'); tot.style.cssText = `font-size:20px;${d.crit === 'success' || d.crit === 'max' ? 'color:#7be37b' : d.crit === 'failure' || d.crit === 'min' ? 'color:#ff6b6b' : ''}`; tot.textContent = String(d.total);
+    top.append(who, tot);
+    const dice = document.createElement('div'); dice.style.cssText = 'opacity:.8;margin-top:2px';
+    dice.textContent = `${d.f}${d.dice && d.dice.length ? '  [' + d.dice.map((x) => (x.x ? `~${x.v}~` : String(x.v))).join(', ') + ']' : ''}${d.adv ? '  (' + d.adv + ')' : ''}`;
+    el.append(top, dice);
+    box2.prepend(el);
+    while (box2.children.length > 4) box2.lastElementChild.remove();
+    setTimeout(() => { el.style.opacity = '0'; setTimeout(() => el.remove(), 500); }, 7000);
+  }
+
+  // ----- Drawing -----
+  function draw() { if (TL.queued) return; TL.queued = true; requestAnimationFrame(() => { TL.queued = false; paint(); }); }
+  function paint() {
+    const c = TL.canvas; const r = box();
+    if (!c || !r || !r.width) return;
+    const dpr = window.devicePixelRatio || 1;
+    const W = Math.round(r.width * dpr), H = Math.round(r.height * dpr);
+    if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
+    const g = c.getContext('2d');
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
+    const s = TL.scene;
+    if (!s || !TL.cam) return;
+    const z = TL.cam.z * dpr;
+    const world = () => g.setTransform(z, 0, 0, z, W / 2 - TL.cam.x * z, H / 2 - TL.cam.y * z);
+    world();
+    g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
+    // the map, tile by tile (a tile not here yet: dark)
+    g.fillStyle = '#09090b'; g.fillRect(s.ox, s.oy, s.w, s.h);
+    const wpp = 1 / s.k;
+    // (only the tiles in view: a big map has many)
+    const v0 = toWorld(r.left, r.top), v1 = toWorld(r.right, r.bottom), ts = s.tile * wpp;
+    for (const t of TL.tiles.values()) {
+      const x = s.ox + t.i * ts, y = s.oy + t.j * ts;
+      if (x > v1.x || y > v1.y || x + ts < v0.x || y + ts < v0.y) continue;
+      g.drawImage(t.img, x, y, t.img.width * wpp, t.img.height * wpp);
+    }
+    // a moving map: its live picture over the still one
+    const mv = TL.mapVideo;
+    if (s.video && mv && mv.videoWidth && mv.readyState >= 2) g.drawImage(mv, s.ox, s.oy, s.w, s.h);
+    // the grid
+    const gr = s.grid;
+    if (gr && gr.on && gr.size > 0 && TL.cam.z * gr.size > 6) {
+      g.save();
+      g.strokeStyle = gr.colour || '#000'; g.globalAlpha = Math.max(0.08, Math.min(1, gr.opacity || 0.35)); g.lineWidth = 1 / z;
+      g.beginPath();
+      const v0 = toWorld(r.left, r.top), v1 = toWorld(r.right, r.bottom);
+      const x0 = Math.max(s.ox, v0.x), x1 = Math.min(s.ox + s.w, v1.x), y0 = Math.max(s.oy, v0.y), y1 = Math.min(s.oy + s.h, v1.y);
+      if (gr.type === 'square' || !gr.type) {
+        for (let x = gr.x + Math.ceil((x0 - gr.x) / gr.size) * gr.size; x <= x1; x += gr.size) { g.moveTo(x, y0); g.lineTo(x, y1); }
+        for (let y = gr.y + Math.ceil((y0 - gr.y) / gr.size) * gr.size; y <= y1; y += gr.size) { g.moveTo(x0, y); g.lineTo(x1, y); }
+      } else hexGrid(g, gr, x0, y0, x1, y1);
+      g.stroke(); g.restore();
+    }
+    // Combat+'s areas under the tokens, then the tokens, then areas on creatures
+    for (const e of TL.fx) if (!e.on) effect(g, e, z);
+    const now = performance.now(); let still = true;
+    for (const t of TL.tokens) { const p = shownAt(t.id, now); if (p && !p.done) still = false; token(g, p ? { ...t, x: p.x, y: p.y } : t, z); }
+    if (still) TL.gliding = false;
+    for (const e of TL.fx) if (e.on) effect(g, e, z);
+    // the roof, over the tokens (faded where the party stands under it)
+    for (const t of TL.roof.values()) {
+      const x = s.ox + t.i * ts, y = s.oy + t.j * ts;
+      if (x > v1.x || y > v1.y || x + ts < v0.x || y + ts < v0.y) continue;
+      g.drawImage(t.img, x, y, t.img.width * wpp, t.img.height * wpp);
+    }
+    if (TL.weather) weather(g, z, v0, v1);
+    // where the party doesn't see now: dimmed, as the TV dims it (over tokens too: those are only the ones players are shown)
+    if (TL.seen && !TL.seen.all) {
+      const o = TL.over || (TL.over = document.createElement('canvas'));
+      if (o.width !== W || o.height !== H) { o.width = W; o.height = H; }
+      const og = o.getContext('2d');
+      og.setTransform(1, 0, 0, 1, 0, 0); og.clearRect(0, 0, W, H);
+      og.setTransform(z, 0, 0, z, W / 2 - TL.cam.x * z, H / 2 - TL.cam.y * z);
+      og.fillStyle = TL.seen.none ? 'rgba(0,0,0,1)' : 'rgba(0,0,0,0.5)'; og.fillRect(s.ox, s.oy, s.w, s.h);
+      if (TL.seen.img) { og.imageSmoothingEnabled = true; og.globalCompositeOperation = 'destination-out'; og.drawImage(TL.seen.img, s.ox, s.oy, s.w, s.h); og.globalCompositeOperation = 'source-over'; }
+      g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(o, 0, 0); g.restore();
+    }
+    // the lights' colours where they shine
+    if (TL.seen && TL.seen.glow) {
+      g.save(); g.globalCompositeOperation = 'screen'; g.drawImage(TL.seen.glow, s.ox, s.oy, s.w, s.h); g.restore();
+      if (TL.seen.flick.length) flicker(g, z, W, H);
+    }
+    // the token being dragged here
+    if (TL.drag && TL.drag.at) {
+      const t = TL.tokens.find((x) => x.id === TL.drag.token);
+      if (t) { g.globalAlpha = 0.7; token(g, { ...t, x: TL.drag.at.x, y: TL.drag.at.y }, z); g.globalAlpha = 1; }
+    }
+    if (TL.aiming) aimShape(g, z);
+  }
+  function hexGrid(g, gr, x0, y0, x1, y1) {
+    const sz = gr.size, flat = gr.type === 'hex-horizontal';
+    const R = sz / Math.sqrt(3);
+    const w = flat ? 2 * R : sz, h = flat ? sz : 2 * R;
+    const dx = flat ? 1.5 * R : w, dy = flat ? h : 1.5 * R;
+    for (let row = Math.floor((y0 - gr.y) / dy) - 1; row * dy + gr.y <= y1 + dy; row++) {
+      for (let col = Math.floor((x0 - gr.x) / dx) - 1; col * dx + gr.x <= x1 + dx; col++) {
+        const cx = gr.x + col * dx + (flat ? 0 : (row & 1 ? w / 2 : 0)), cy = gr.y + row * dy + (flat ? (col & 1 ? h / 2 : 0) : 0);
+        for (let k = 0; k < 6; k++) {
+          const a = Math.PI / 3 * k + (flat ? 0 : Math.PI / 6);
+          const px = cx + R * Math.cos(a), py = cy + R * Math.sin(a);
+          if (k === 0) g.moveTo(px, py); else g.lineTo(px, py);
+        }
+        g.closePath();
+      }
+    }
+  }
+  function token(g, t, z) {
+    const r = (t.s || 1) * (TL.cell || 70) / 2;
+    const art = t.a ? TL.art.get(t.a) : null;
+    g.save();
+    g.beginPath(); g.arc(t.x, t.y, r, 0, Math.PI * 2);
+    if (art) {
+      g.save(); g.clip();
+      const k = Math.max(2 * r / art.width, 2 * r / art.height);
+      if (t.o) { g.translate(t.x, t.y); g.rotate(t.o * Math.PI / 180); g.drawImage(art, -art.width * k / 2, -art.height * k / 2, art.width * k, art.height * k); }
+      else g.drawImage(art, t.x - art.width * k / 2, t.y - art.height * k / 2, art.width * k, art.height * k);
+      g.restore();
+    } else { g.fillStyle = '#555'; g.fill(); }
+    if (t.r || TL.mine.has(t.id)) { g.lineWidth = Math.max(2 / z, r * 0.08); g.strokeStyle = t.r || '#e8c36a'; g.beginPath(); g.arc(t.x, t.y, r, 0, Math.PI * 2); g.stroke(); }
+    if (TL.mine.has(t.id)) { g.lineWidth = 2 / z; g.setLineDash([6 / z, 4 / z]); g.strokeStyle = '#ffffffcc'; g.beginPath(); g.arc(t.x, t.y, r + 4 / z, 0, Math.PI * 2); g.stroke(); g.setLineDash([]); }
+    if (t.n && TL.cam.z * r > 10) {
+      const fs = 12 / z;
+      g.font = `${fs}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'top';
+      const w = g.measureText(t.n).width;
+      g.fillStyle = 'rgba(0,0,0,.65)'; g.fillRect(t.x - w / 2 - 4 / z, t.y + r + 2 / z, w + 8 / z, fs + 4 / z);
+      g.fillStyle = '#fff'; g.fillText(t.n, t.x, t.y + r + 4 / z);
+    }
+    g.restore();
+  }
+  function effect(g, e, z) {
+    if (e.bolt && !e.file) return;
+    if (animation(g, e)) return;
+    if (e.bolt) return;
+    const ppf = (TL.scene && TL.scene.ppf) || 14;
+    const size = (e.size || 0) * ppf;
+    const alpha = e.alpha > 0 ? Math.min(1, e.alpha) : 1;
+    const dir = e.dir || 0;
+    g.save();
+    g.fillStyle = e.colour || '#ff8a2a'; g.strokeStyle = e.colour2 || e.colour || '#ff8a2a'; g.lineWidth = 2 / z;
+    g.beginPath();
+    if (e.shape === 'wall' && Array.isArray(e.points) && e.points.length) {
+      g.globalAlpha = 0.75 * alpha; g.lineWidth = Math.max(3 / z, (e.width || 1) * ppf); g.lineCap = 'round'; g.lineJoin = 'round';
+      g.moveTo(e.x, e.y);
+      for (const p of e.points) g.lineTo(e.x + p.x, e.y + p.y);
+      if (e.closed) g.closePath();
+      g.stroke(); g.restore(); return;
+    }
+    if (e.shape === 'cone') {
+      const half = ((e.angle || 53.13) * Math.PI / 180) / 2;
+      g.moveTo(e.x, e.y); g.arc(e.x, e.y, size, dir - half, dir + half); g.closePath();
+    } else if (e.shape === 'line') {
+      const w = (e.width || 5) * ppf / 2, nx = -Math.sin(dir) * w, ny = Math.cos(dir) * w, ex = Math.cos(dir) * size, ey = Math.sin(dir) * size;
+      g.moveTo(e.x + nx, e.y + ny); g.lineTo(e.x + nx + ex, e.y + ny + ey); g.lineTo(e.x - nx + ex, e.y - ny + ey); g.lineTo(e.x - nx, e.y - ny); g.closePath();
+    } else if (e.shape === 'cube') {
+      if (e.dir) { g.translate(e.x, e.y); g.rotate(dir); g.rect(0, -size / 2, size, size); } else g.rect(e.x - size / 2, e.y - size / 2, size, size);
+    } else if (e.square) {
+      g.rect(e.x - size, e.y - size, size * 2, size * 2);
+    } else {
+      g.arc(e.x, e.y, Math.max(size, 4 / z), 0, Math.PI * 2);
+      // Combat+'s drawn look: its colour at the heart, its second colour at the edge
+      if (!e.outline && size > 0) { const gr = g.createRadialGradient(e.x, e.y, 0, e.x, e.y, size); gr.addColorStop(0, e.colour || '#ff8a2a'); gr.addColorStop(1, e.colour2 || e.colour || '#ff8a2a'); g.fillStyle = gr; }
+    }
+    if (e.outline) { g.globalAlpha = 0.12 * alpha; g.fill(); g.globalAlpha = 0.9 * alpha; g.setLineDash([8 / z, 6 / z]); g.stroke(); }
+    else { g.globalAlpha = 0.3 * alpha; g.fill(); g.globalAlpha = 0.85 * alpha; g.stroke(); }
+    g.restore();
   }
 
   // ----- Attacks and spells -----
   function drawActions() {
     const el = $('tl-actions'); if (!el) return;
     el.innerHTML = '';
+    const T = TL.turns;
+    if (T && T.list && T.list.length) {
+      const th = document.createElement('div'); th.className = 'tl-act-head'; th.textContent = `Turn order · round ${T.round}`; el.appendChild(th);
+      const ul = document.createElement('div'); ul.style.cssText = 'margin-bottom:10px';
+      for (const e of T.list) {
+        const row = document.createElement('div');
+        row.style.cssText = `display:flex;gap:6px;align-items:center;padding:3px 6px;border-radius:6px;font-size:12px;${e.a ? 'background:rgba(232,195,106,.18);outline:1px solid var(--gold,#e8c36a)' : ''}${e.out ? ';opacity:.45' : ''}`;
+        const ini = document.createElement('b'); ini.style.cssText = 'width:22px;text-align:right;font-variant-numeric:tabular-nums'; ini.textContent = e.i === null || e.i === undefined || isNaN(e.i) ? '–' : String(e.i);
+        const nm = document.createElement('span'); nm.textContent = e.n + (e.late ? ' (delayed)' : ''); if (e.mine) nm.style.fontWeight = '600'; if (e.npc) nm.style.opacity = '.85';
+        row.append(ini, nm);
+        if (e.a && e.mine) { const yt = document.createElement('small'); yt.style.cssText = 'margin-left:auto;color:var(--gold,#e8c36a)'; yt.textContent = 'your turn'; row.append(yt); }
+        ul.appendChild(row);
+      }
+      el.appendChild(ul);
+    }
     const head = document.createElement('div'); head.className = 'tl-act-head'; head.textContent = 'Attacks & spells'; el.appendChild(head);
     if (TL.actWhy || !TL.actions.length) {
       const p = document.createElement('div'); p.className = 'tl-act-empty';
@@ -111836,12 +112388,11 @@ ${R} .lp-detail{padding:14px 14px 40px}${R} .lp-nav .tbtn{min-height:44px;paddin
   }
   function startAim(d) {
     if (!TL.aiming || TL.aiming.key !== d.key) return;
-    const A = TL.aiming; A.waiting = false; A.aim = d.aim; A.view = d.view || (TL.look && TL.look.view) || null; A.points = [];
-    const k = d.aim.kind;
+    const A = TL.aiming; A.waiting = false; A.aim = d.aim; A.points = [];
     // nothing to click: it lands on its caster at once
-    if (k === 'self') { send({ t: 'cast', key: A.key, points: [{ self: true }] }); showAimBar(`${A.name}: casting…`); A.sent = true; return; }
+    if (d.aim.kind === 'self') { send({ t: 'cast', key: A.key, points: [{ self: true }] }); showAimBar(`${A.name}: casting…`); A.sent = true; return; }
     showAimBar(aimHint());
-    drawOver();
+    draw();
   }
   function aimHint() {
     const A = TL.aiming; if (!A || !A.aim) return '';
@@ -111857,96 +112408,152 @@ ${R} .lp-detail{padding:14px 14px 40px}${R} .lp-nav .tbtn{min-height:44px;paddin
     const t = $('tl-aim-text'); if (t) t.textContent = text || '';
     const done = $('tl-aim-done'); if (done) done.style.display = TL.aiming && TL.aiming.aim && (!TL.aiming.aim.count || TL.aiming.aim.more) && TL.aiming.points.length ? '' : 'none';
   }
-  function endAim() { TL.aiming = null; TL.hover = null; showAimBar(''); drawOver(); }
-  function aimClick(p) {
+  function endAim() { TL.aiming = null; TL.hover = null; showAimBar(''); draw(); }
+  function aimClick(w) {
     const A = TL.aiming; if (!A || A.waiting || A.sent || !A.aim) return;
-    A.points.push(p);
+    A.points.push(w);
     if (A.aim.count && A.points.length >= A.aim.count && !A.aim.more) castNow();
-    else { showAimBar(aimHint()); drawOver(); }
+    else { showAimBar(aimHint()); draw(); }
   }
   function castNow() {
     const A = TL.aiming; if (!A || A.sent || !A.points.length) return;
     A.sent = true; showAimBar(`${A.name}: casting…`);
-    send({ t: 'cast', key: A.key, points: A.points });
-    drawOver();
+    send({ t: 'cast', key: A.key, points: A.points.map((p) => ({ x: p.x, y: p.y })) });
+    draw();
   }
-
-  // ----- Showing an aim on the picture (the map's points through the DM's frame) -----
-  function picToClient(nx, ny) {
-    const L = layout(); if (!L) return null;
-    const x = (nx - 0.5) * L.vw, y = (ny - 0.5) * L.vh;
-    const a = L.rot * Math.PI / 180, cos = Math.round(Math.cos(a)), sin = Math.round(Math.sin(a));
-    return { x: L.r.left + L.r.width / 2 + (x * cos + y * sin) * L.s, y: L.r.top + L.r.height / 2 + (-x * sin + y * cos) * L.s };
-  }
-  function worldToClient(w, V) {
-    const fx = (w.x - V.cx) * V.scale, fy = (w.y - V.cy) * V.scale;
-    const a = V.rot * Math.PI / 180, cos = Math.round(Math.cos(a)), sin = Math.round(Math.sin(a));
-    const px = V.W / 2 + fx * cos - fy * sin, py = V.H / 2 + fx * sin + fy * cos;
-    return picToClient((px - V.area.left) / V.area.width, (py - V.area.top) / V.area.height);
-  }
-  function clientToWorld(cx, cy, V) {
-    const n = toPicture(cx, cy) || clampTo(cx, cy); if (!n) return null;
-    const px = V.area.left + n.x * V.area.width - V.W / 2, py = V.area.top + n.y * V.area.height - V.H / 2;
-    const a = V.rot * Math.PI / 180, cos = Math.round(Math.cos(a)), sin = Math.round(Math.sin(a));
-    const ux = px * cos + py * sin, uy = -px * sin + py * cos;
-    return { x: V.cx + ux / V.scale, y: V.cy + uy / V.scale };
-  }
-  function drawOver() {
-    const c = $('tl-over'); if (!c) return;
-    const r = c.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
-    const W = Math.round(r.width * dpr), H = Math.round(r.height * dpr);
-    if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
-    const g = c.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, W, H);
-    const A = TL.aiming, V = A && A.view; if (!A || !A.aim || !V) return;
-    const L = layout(); if (!L) return;
-    g.setTransform(dpr, 0, 0, dpr, -r.left * dpr, -r.top * dpr);
-    const a = A.aim, k = V.scale * L.s, colour = a.colour || '#ff8a2a';   // world px → laptop px
-    const P = (w) => worldToClient(w, V);
-    const caster = a.caster, cp = P(caster);
-    g.lineWidth = 2; g.strokeStyle = colour; g.fillStyle = colour + '44';
-    if (a.reach > 0 && cp) { g.save(); g.setLineDash([6, 5]); g.strokeStyle = 'rgba(255,255,255,.6)'; g.beginPath(); g.arc(cp.x, cp.y, a.reach * k, 0, 7); g.stroke(); g.restore(); }
-    const pts = A.points.map((n) => { const q = picToClient(n.x, n.y); return q ? clientToWorld(q.x, q.y, V) : null; }).filter(Boolean);
-    const hov = TL.hover ? clientToWorld(TL.hover.x, TL.hover.y, V) : null;
+  /** The aim, on the map: its range, and the area where the pointer is (or each point already picked). */
+  function aimShape(g, z) {
+    const A = TL.aiming; if (!A || !A.aim) return;
+    const a = A.aim, colour = a.colour || '#ff8a2a', caster = a.caster;
+    g.save();
+    g.lineWidth = 2 / z; g.strokeStyle = colour; g.fillStyle = colour + '44';
+    if (a.reach > 0) { g.save(); g.setLineDash([6 / z, 5 / z]); g.strokeStyle = 'rgba(255,255,255,.6)'; g.beginPath(); g.arc(caster.x, caster.y, a.reach, 0, Math.PI * 2); g.stroke(); g.restore(); }
     const clamp = (w) => { if (!a.reach) return w; const d = Math.hypot(w.x - caster.x, w.y - caster.y); return d <= a.reach || !d ? w : { x: caster.x + (w.x - caster.x) * a.reach / d, y: caster.y + (w.y - caster.y) * a.reach / d }; };
+    const ft = a.ppf || (TL.scene && TL.scene.ppf) || 14;
     const shape = (w, faint) => {
-      const q = P(w); if (!q) return;
       g.globalAlpha = faint ? 0.6 : 1;
-      const ft = a.ppf * k;   // laptop px per foot
       if (a.kind === 'targets') {
-        if (a.bolt && cp) { g.beginPath(); g.moveTo(cp.x, cp.y); g.lineTo(q.x, q.y); g.stroke(); }
-        g.beginPath(); g.arc(q.x, q.y, Math.max(10, 0.5 * 5 * ft), 0, 7); g.stroke();
-      } else if (a.kind === 'aim' && cp) {
-        const dir = Math.atan2(q.y - cp.y, q.x - cp.x), len = a.size * ft;
+        if (a.bolt) { g.beginPath(); g.moveTo(caster.x, caster.y); g.lineTo(w.x, w.y); g.stroke(); }
+        g.beginPath(); g.arc(w.x, w.y, (TL.cell || 70) * 0.55, 0, Math.PI * 2); g.stroke();
+      } else if (a.kind === 'aim') {
+        const dir = Math.atan2(w.y - caster.y, w.x - caster.x), len = a.size * ft;
         g.beginPath();
-        if (a.shape === 'cone') { const half = ((a.angle || 53.13) * Math.PI / 180) / 2; g.moveTo(cp.x, cp.y); g.arc(cp.x, cp.y, len, dir - half, dir + half); g.closePath(); }
+        if (a.shape === 'cone') { const half = ((a.angle || 53.13) * Math.PI / 180) / 2; g.moveTo(caster.x, caster.y); g.arc(caster.x, caster.y, len, dir - half, dir + half); g.closePath(); }
+        else if (a.shape === 'cube') { g.save(); g.translate(caster.x, caster.y); g.rotate(dir); g.rect(0, -len / 2, len, len); g.restore(); }
         else { const wd = (a.width || 5) * ft / 2, nx = -Math.sin(dir) * wd, ny = Math.cos(dir) * wd, ex = Math.cos(dir) * len, ey = Math.sin(dir) * len;
-          if (a.shape === 'cube') { const sd = len / 2, mx = cp.x + Math.cos(dir) * sd, my = cp.y + Math.sin(dir) * sd; g.rect(mx - sd, my - sd, len, len); }
-          else { g.moveTo(cp.x + nx, cp.y + ny); g.lineTo(cp.x + nx + ex, cp.y + ny + ey); g.lineTo(cp.x - nx + ex, cp.y - ny + ey); g.lineTo(cp.x - nx, cp.y - ny); g.closePath(); } }
+          g.moveTo(caster.x + nx, caster.y + ny); g.lineTo(caster.x + nx + ex, caster.y + ny + ey); g.lineTo(caster.x - nx + ex, caster.y - ny + ey); g.lineTo(caster.x - nx, caster.y - ny); g.closePath(); }
         g.fill(); g.stroke();
       } else if (a.kind === 'area' || a.kind === 'teleport' || a.kind === 'ring') {
-        const at = P(clamp(w)) || q;
-        const rad = a.kind === 'teleport' ? Math.max(8, caster.r * k) : a.kind === 'ring' ? (a.ring || a.size) / 2 * ft : a.shape === 'cube' ? 0 : a.size * ft;
+        const at = clamp(w);
         g.beginPath();
-        if (a.shape === 'cube' && a.kind === 'area') { const sd = a.size * ft; g.rect(at.x - sd / 2, at.y - sd / 2, sd, sd); } else g.arc(at.x, at.y, rad, 0, 7);
-        if (a.kind !== 'ring') g.fill(); g.stroke();
+        if (a.shape === 'cube' && a.kind === 'area') { const sd = a.size * ft; g.rect(at.x - sd / 2, at.y - sd / 2, sd, sd); }
+        else g.arc(at.x, at.y, a.kind === 'teleport' ? Math.max(8 / z, caster.r) : a.kind === 'ring' ? (a.ring || a.size) / 2 * ft : a.size * ft, 0, Math.PI * 2);
+        if (a.kind !== 'ring') g.fill();
+        g.stroke();
       }
       g.globalAlpha = 1;
     };
+    const hov = TL.hover && !A.sent ? toWorld(TL.hover.x, TL.hover.y) : null;
     if (a.kind === 'wall') {
-      const path = [...pts, ...(hov && !A.sent ? [hov] : [])].map(P).filter(Boolean);
-      g.lineWidth = Math.max(3, 1 * a.ppf * k); g.beginPath(); path.forEach((q, i) => (i ? g.lineTo(q.x, q.y) : g.moveTo(q.x, q.y))); g.stroke();
-      return;
+      const path = [...A.points, ...(hov ? [hov] : [])];
+      g.lineWidth = Math.max(3 / z, ft); g.lineCap = 'round'; g.beginPath(); path.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y))); g.stroke();
+    } else {
+      for (const w of A.points) shape(w, false);
+      if (hov) shape(hov, true);
     }
-    for (const w of pts) shape(w, false);
-    if (hov && !A.sent) shape(hov, true);
+    g.restore();
+  }
+
+  // ----- Pointer: drag your token, pan and zoom the view, aim -----
+  /** Your own token under a page point, if any. */
+  function myTokenAt(x, y) {
+    if (!TL.cam) return null;
+    const w = toWorld(x, y);
+    let best = null;
+    for (const t0 of TL.tokens) {
+      if (!TL.mine.has(t0.id)) continue;
+      const p = shownAt(t0.id, performance.now()), t = p ? { ...t0, x: p.x, y: p.y } : t0;
+      const r = (t.s || 1) * (TL.cell || 70) / 2, d = Math.hypot(t.x - w.x, t.y - w.y);
+      if (d <= r * 1.1 && (!best || d < best.d)) best = { t: t0, d };
+    }
+    return best ? best.t : null;
+  }
+  function bindInput(c) {
+    c.addEventListener('pointerdown', (e) => {
+      if (!TL.cam) return;
+      e.preventDefault();
+      if (TL.aiming) {
+        if (e.button === 2) { endAim(); return; }
+        if (e.button === 0) aimClick(toWorld(e.clientX, e.clientY));
+        return;
+      }
+      if (e.button !== 0 && e.button !== 1) return;
+      try { c.setPointerCapture(e.pointerId); } catch (x) {}
+      const press = { x: e.clientX, y: e.clientY, mode: 'pan' };
+      TL.presses.set(e.pointerId, press);
+      if (TL.presses.size >= 2) { for (const q of TL.presses.values()) if (q.mode === 'drag') endDrag(q, 'cancel'); TL.pinch = null; return; }
+      const mine = e.button === 0 ? myTokenAt(e.clientX, e.clientY) : null;
+      if (mine && TL.dc && TL.dc.readyState === 'open') {
+        // your token: Atlas on the DM's computer takes the drag, by its rules; here it follows the pointer meanwhile
+        const id = (TL.nextId = ((TL.nextId || 0) % 15) + 1);
+        const w = toWorld(e.clientX, e.clientY);
+        press.mode = 'drag'; press.id = id; press.grab = { x: mine.x - w.x, y: mine.y - w.y };
+        TL.drag = { id, token: mine.id, at: { x: mine.x, y: mine.y } };
+        send({ t: 'down', id, x: w.x, y: w.y });
+        draw();
+      }
+    });
+    let last = 0;
+    c.addEventListener('pointermove', (e) => {
+      if (TL.aiming) { TL.hover = { x: e.clientX, y: e.clientY }; draw(); }
+      const press = TL.presses.get(e.pointerId);
+      if (!press) return;
+      const dx = e.clientX - press.x, dy = e.clientY - press.y;
+      press.x = e.clientX; press.y = e.clientY;
+      if (TL.presses.size >= 2) { pinch(); return; }
+      if (press.mode === 'pan') { TL.cam.x -= dx / TL.cam.z; TL.cam.y -= dy / TL.cam.z; clampCam(); draw(); return; }
+      if (press.mode === 'drag') {
+        const w = toWorld(e.clientX, e.clientY);
+        if (TL.drag && TL.drag.id === press.id) { TL.drag.at = { x: w.x + press.grab.x, y: w.y + press.grab.y }; draw(); }
+        const now = performance.now(); if (now - last < 16) return; last = now;
+        send({ t: 'move', id: press.id, x: w.x, y: w.y });
+      }
+    });
+    const end = (type) => (e) => {
+      const press = TL.presses.get(e.pointerId);
+      if (!press) return;
+      TL.presses.delete(e.pointerId); TL.pinch = null;
+      if (press.mode === 'drag') endDrag(press, type, toWorld(e.clientX, e.clientY));
+    };
+    c.addEventListener('pointerup', end('up'));
+    c.addEventListener('pointercancel', end('cancel'));
+    c.addEventListener('lostpointercapture', end('cancel'));
+    c.addEventListener('contextmenu', (e) => e.preventDefault());
+    c.addEventListener('wheel', (e) => { e.preventDefault(); zoomAt(Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)), e.clientX, e.clientY); }, { passive: false });
+    c.addEventListener('dblclick', (e) => { e.preventDefault(); if (!TL.aiming) zoomAt(2, e.clientX, e.clientY); });
+  }
+  function endDrag(press, type, w) {
+    press.mode = 'done';
+    const at = w || (TL.drag && TL.drag.at) || { x: 0, y: 0 };
+    send({ t: type, id: press.id, x: at.x, y: at.y });
+    // the ghost stays until the DM's computer sends where the token ended up (or a moment)
+    const id = press.id;
+    setTimeout(() => { if (TL.drag && TL.drag.id === id) { TL.drag = null; draw(); } }, 900);
+  }
+  function pinch() {
+    const ps = [...TL.presses.values()].slice(0, 2);
+    const d = Math.hypot(ps[0].x - ps[1].x, ps[0].y - ps[1].y), mx = (ps[0].x + ps[1].x) / 2, my = (ps[0].y + ps[1].y) / 2;
+    if (TL.pinch && TL.pinch.d > 0) {
+      TL.cam.x -= (mx - TL.pinch.mx) / TL.cam.z; TL.cam.y -= (my - TL.pinch.my) / TL.cam.z;
+      zoomAt(d / TL.pinch.d, mx, my);
+    }
+    TL.pinch = { d, mx, my };
   }
 
   function dropPc() {
     TL.actions = []; TL.actWhy = ''; endAim(); drawActions();
-    for (const id of [...TL.pointers.keys()]) TL.pointers.delete(id);
     try { TL.pc && TL.pc.close(); } catch (e) {}
-    TL.pc = null; TL.dc = null;
-    if (TL.video) TL.video.srcObject = null;
+    TL.pc = null; TL.dc = null; TL.parts.clear();
   }
   function leave() {
     if (TL.ch) {
@@ -111956,117 +112563,15 @@ ${R} .lp-detail{padding:14px 14px 40px}${R} .lp-nav .tbtn{min-height:44px;paddin
     dropPc(); TL.ch = null; TL.channelName = '';
   }
 
-  // ----- The picture -----
-  function video() {
-    if (!TL.video) { const v = TL.video = document.createElement('video'); v.muted = true; v.playsInline = true; v.autoplay = true; }
-    return TL.video;
-  }
-  /** How the picture sits in the box: its turn back to upright, scale and size. */
-  function layout() {
-    const c = TL.canvas, v = TL.video;
-    if (!c || !v || !v.videoWidth) return null;
-    const r = c.getBoundingClientRect();
-    const rot = [90, 180, 270].includes(TL.look.rotation) ? TL.look.rotation : 0;
-    const k = TL.look.crop || { x: 0, y: 0, w: 1, h: 1 };
-    // the part of the picture that is the player window's page (no frame or title bar)
-    const sx = k.x * v.videoWidth, sy = k.y * v.videoHeight, vw = Math.max(1, k.w * v.videoWidth), vh = Math.max(1, k.h * v.videoHeight);
-    const side = rot === 90 || rot === 270;
-    const w = side ? vh : vw, h = side ? vw : vh;
-    const s = Math.min(r.width / w, r.height / h);
-    return { r, rot, s, sx, sy, vw, vh };
-  }
-  function startDrawing() {
-    if (TL.drawing) return;
-    TL.drawing = true;
-    const step = () => {
-      if (!TL.drawing) return;
-      const c = TL.canvas, v = TL.video, L = layout();
-      if (c && L) {
-        const dpr = window.devicePixelRatio || 1;
-        const W = Math.round(L.r.width * dpr), H = Math.round(L.r.height * dpr);
-        if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
-        const ctx = c.getContext('2d');
-        ctx.setTransform(1, 0, 0, 1, 0, 0);
-        ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
-        ctx.translate(W / 2, H / 2);
-        ctx.rotate(-L.rot * Math.PI / 180);
-        ctx.scale(L.s * dpr, L.s * dpr);
-        ctx.imageSmoothingQuality = 'high';
-        ctx.drawImage(v, L.sx, L.sy, L.vw, L.vh, -L.vw / 2, -L.vh / 2, L.vw, L.vh);
-      }
-      if (v && v.requestVideoFrameCallback && document.visibilityState === 'visible' && !TL.resized) v.requestVideoFrameCallback(step);
-      else { TL.resized = false; requestAnimationFrame(step); }
-    };
-    requestAnimationFrame(step);
-  }
-  /** A point on the box, as a share of the player window's picture (0 to 1), or null off it. */
-  function toPicture(clientX, clientY) {
-    const L = layout();
-    if (!L) return null;
-    const u = (clientX - L.r.left - L.r.width / 2) / L.s, v = (clientY - L.r.top - L.r.height / 2) / L.s;
-    const a = L.rot * Math.PI / 180, cos = Math.round(Math.cos(a)), sin = Math.round(Math.sin(a));
-    const x = u * cos - v * sin, y = u * sin + v * cos;
-    const nx = x / L.vw + 0.5, ny = y / L.vh + 0.5;
-    return nx >= 0 && nx <= 1 && ny >= 0 && ny <= 1 ? { x: nx, y: ny } : null;
-  }
-  function send(m) { if (TL.dc && TL.dc.readyState === 'open') TL.dc.send(JSON.stringify(m)); }
-
-  function bindInput(c) {
-    c.addEventListener('pointerdown', (e) => {
-      if (TL.aiming) {
-        e.preventDefault();
-        if (e.button === 2) { endAim(); return; }
-        const p = e.button === 0 ? toPicture(e.clientX, e.clientY) : null;
-        if (p) aimClick(p);
-        return;
-      }
-      if (e.button !== 0) return;
-      const p = toPicture(e.clientX, e.clientY);
-      if (!p || !TL.dc) return;
-      const id = TL.pointers.size ? Math.max(...TL.pointers.values()) + 1 : 1;
-      TL.pointers.set(e.pointerId, id & 15);
-      try { c.setPointerCapture(e.pointerId); } catch (x) {}
-      e.preventDefault();
-      send({ t: 'down', id: id & 15, x: p.x, y: p.y });
-    });
-    let last = 0;
-    c.addEventListener('pointermove', (e) => {
-      if (TL.aiming) { TL.hover = { x: e.clientX, y: e.clientY }; if (!TL.overQueued) { TL.overQueued = true; requestAnimationFrame(() => { TL.overQueued = false; drawOver(); }); } }
-      const id = TL.pointers.get(e.pointerId);
-      if (id === undefined) return;
-      const now = performance.now(); if (now - last < 12) return; last = now;
-      const p = toPicture(e.clientX, e.clientY) || clampTo(e.clientX, e.clientY);
-      if (p) send({ t: 'move', id, x: p.x, y: p.y });
-    });
-    const end = (type) => (e) => {
-      const id = TL.pointers.get(e.pointerId);
-      if (id === undefined) return;
-      TL.pointers.delete(e.pointerId);
-      const p = toPicture(e.clientX, e.clientY) || clampTo(e.clientX, e.clientY) || { x: 0.5, y: 0.5 };
-      send({ t: type, id, x: p.x, y: p.y });
-    };
-    c.addEventListener('pointerup', end('up'));
-    c.addEventListener('pointercancel', end('cancel'));
-    c.addEventListener('lostpointercapture', end('cancel'));
-    c.addEventListener('contextmenu', (e) => e.preventDefault());
-  }
-  function clampTo(x, y) {
-    const L = layout(); if (!L) return null;
-    const p = toPictureRaw(x, y, L);
-    return { x: Math.max(0, Math.min(1, p.x)), y: Math.max(0, Math.min(1, p.y)) };
-  }
-  function toPictureRaw(clientX, clientY, L) {
-    const u = (clientX - L.r.left - L.r.width / 2) / L.s, v = (clientY - L.r.top - L.r.height / 2) / L.s;
-    const a = L.rot * Math.PI / 180, cos = Math.round(Math.cos(a)), sin = Math.round(Math.sin(a));
-    return { x: (u * cos - v * sin) / L.vw + 0.5, y: (u * sin + v * cos) / L.vh + 0.5 };
-  }
-
   function setup() {
     TL.canvas = $('tl-canvas');
     if (!TL.canvas) return;
     bindInput(TL.canvas);
-    window.addEventListener('resize', () => { TL.resized = true; });
+    window.addEventListener('resize', () => draw());
+    if (typeof ResizeObserver === 'function') new ResizeObserver(() => { if (TL.scene && !TL.cam) fit(); draw(); }).observe(TL.canvas);
     $('tl-full')?.addEventListener('click', () => { const row = document.querySelector('#page-table .tl-row') || $('tl-host'); if (document.fullscreenElement) document.exitFullscreen(); else row?.requestFullscreen?.(); });
+    $('tl-me')?.addEventListener('click', () => { if (TL.mine.size) centreOnMe(); else { fit(); draw(); } });
+    $('tl-fit')?.addEventListener('click', () => { fit(); draw(); });
     $('tl-code-go')?.addEventListener('click', () => {
       const v = String($('tl-code')?.value || '').trim().toLowerCase().replace(/[^a-z0-9]/g, '');
       TL.typedCode = v; leave(); check();
@@ -112077,17 +112582,17 @@ ${R} .lp-detail{padding:14px 14px 40px}${R} .lp-nav .tbtn{min-height:44px;paddin
       if (!TL.aiming || document.querySelector('.page.active')?.id !== 'page-table') return;
       if (e.key === 'Escape') endAim(); else if (e.key === 'Enter') castNow();
     });
-    window.addEventListener('resize', () => drawOver());
     drawActions();
     check();
     TL.checkTimer = setInterval(check, 30000);
     setInterval(() => { const me = (typeof currentChar !== 'undefined' && currentChar && currentChar.id) || ''; if (me !== TL.charId) check(); }, 3000);
     window.addEventListener('pagehide', leave);
   }
-  window.renderTablePage = function () { check(); if (TL.video && TL.video.srcObject) startDrawing(); };
-  window._tableLinkTest = { toPicture, layout, check, join, leave, heard, worldToClient, clientToWorld, picToClient, pick, castNow, state: TL };
+  window.renderTablePage = function () { check(); requestAnimationFrame(() => { if (TL.scene && !TL.cam) fit(); draw(); }); };
+  window._tableLinkTest = { check, join, leave, heard, toWorld, toScreen, pick, castNow, centreOnMe, fit: () => { fit(); paint(); }, draw: paint, state: TL };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', setup); else setup();
 })();
+
 </script>
 </body>
 </html>
