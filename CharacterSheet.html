@@ -81286,7 +81286,7 @@ html.m-ui body.preview-readonly [data-m-view-input] { cursor: text !important; }
     if (b.kind === 4) { let bi = 0, bz = -9; b.shape.v.forEach((p, i) => { const z = Q.rot(q, p)[2]; if (z > bz) { bz = z; bi = i; } }); const c4 = toScreen(f.p); return { key: b.key, kind: 4, want: b.want, top: b.shape.vval[bi], flat: 1, x: Math.round(c4[0] + (opt.tray && trayAt ? rectOf(opt.tray).x - trayAt.x : 0)), y: Math.round(c4[1] + (opt.tray && trayAt ? rectOf(opt.tray).y - trayAt.y : 0)), r: Math.round(b.sc), secs: +(b.frames.length / FPS).toFixed(2) }; }
     let best = null, bz = -2; b.shape.faces.forEach(fc => { const z = Q.rot(q, fc.n)[2]; if (z > bz) { bz = z; best = fc; } });
     const c = toScreen(f.p); if (opt.tray && trayAt) { const r = rectOf(opt.tray); c[0] += r.x - trayAt.x; c[1] += r.y - trayAt.y; } return { key: b.key, kind: b.kind, want: b.want, top: best.val, label: b.show(best.val), flat: +bz.toFixed(3), x: Math.round(c[0]), y: Math.round(c[1]), r: Math.round(b.sc), secs: +(b.frames.length / FPS).toFixed(2) }; }); }
-  window.Dice3D = { throw: throwDice, clear, fade, redraw, busy: () => !landed, result, presets: Object.keys(PRESETS), setOwn, _snd: { makeBus, knock, toss, rest, load: loadWav, get hits() { return hits; } }, get own() { return own; }, ownTop: OWN_TOP, get auto() { return autoLimit(innerWidth, (innerHeight - (innerWidth < 600 ? 342 : 198)) / CT, false, 1); }, get max() { return limitFor(innerWidth, (innerHeight - (innerWidth < 600 ? 342 : 198)) / CT, false, 1); },
+  window.Dice3D = { throw: throwDice, clear, fade, fading: () => !!stage && stage.classList.contains('fading'), redraw, busy: () => !landed, result, presets: Object.keys(PRESETS), setOwn, _snd: { makeBus, knock, toss, rest, load: loadWav, get hits() { return hits; } }, get own() { return own; }, ownTop: OWN_TOP, get auto() { return autoLimit(innerWidth, (innerHeight - (innerWidth < 600 ? 342 : 198)) / CT, false, 1); }, get max() { return limitFor(innerWidth, (innerHeight - (innerWidth < 600 ? 342 : 198)) / CT, false, 1); },
     // a picture of a set, for the picker: a d20 lying with the 20 up
     thumb: key => { ensure(); return useGL() ? DiceGL.thumb(key, d20Pose()) : ''; }, warm, quality: () => QUAL[qual], speed: () => perDie };
 })();
@@ -81947,7 +81947,7 @@ html.m-ui #dr-panel{left:0;right:0;bottom:0;width:auto;max-width:none;max-height
 .dr-crit{margin-top:6px;font-size:12px;font-weight:700;letter-spacing:.4px;padding:4px 8px;border-radius:7px;display:inline-block}
 .dr-crit.s{background:color-mix(in srgb,var(--accent) 22%,transparent);color:var(--accent)} .dr-crit.f{background:color-mix(in srgb,var(--red) 22%,transparent);color:var(--red)}
 .dr-note{font-size:11px;color:var(--gold);margin-top:4px}
-#dr-hot{position:fixed;inset:0;z-index:10053;pointer-events:none}#dr-hot button{position:absolute;pointer-events:auto;border:2px solid var(--accent);border-radius:50%;background:none;cursor:pointer;padding:0;box-shadow:0 0 0 2px rgba(0,0,0,.45),0 0 14px var(--accent)}#dr-hot button:hover{background:rgba(255,255,255,.14)}#dr-hot button:focus-visible{outline:3px solid var(--text);outline-offset:2px}
+#dr-hot{position:fixed;inset:0;z-index:10053;pointer-events:none}#dr-hot button{position:absolute;pointer-events:auto;border:2px solid var(--accent);border-radius:50%;background:none;cursor:pointer;padding:0;box-shadow:0 0 0 2px rgba(0,0,0,.45),0 0 14px var(--accent)}#dr-hot button.top{border-style:dashed;border-color:var(--text2);box-shadow:0 0 0 2px rgba(0,0,0,.45);animation:none!important}#dr-hot button:hover{background:rgba(255,255,255,.14)}#dr-hot button:focus-visible{outline:3px solid var(--text);outline-offset:2px}
 @media (prefers-reduced-motion:no-preference){#dr-hot button{animation:drRing 1.5s ease-in-out infinite}}@keyframes drRing{50%{box-shadow:0 0 0 2px rgba(0,0,0,.45),0 0 4px var(--accent)}}
 .dr-rr{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin-top:8px}.dr-rr button{min-height:36px;border-radius:18px;border:1px solid var(--border);background:var(--bg2);color:var(--text);font-size:12px;font-weight:600;padding:4px 14px;cursor:pointer}.dr-rr button[aria-pressed=true]{border-color:var(--accent);background:var(--accent-bg);color:var(--accent)}.dr-rr i{font-style:normal;font-weight:400;color:var(--text2)}.dr-rrt{font-size:13px;font-weight:600;color:var(--accent);margin-top:8px}.dr-die.rr{cursor:pointer;border-radius:50%;box-shadow:0 0 0 2px var(--accent)}
 .dr-note.dr-sp{font-size:13px;line-height:1.45;color:var(--text);margin-top:8px}.dr-note.dr-sp.hot{padding:6px 8px;border-left:2px solid var(--accent);background:var(--bg3, rgba(127,127,127,.08));border-radius:4px}
@@ -82314,7 +82314,7 @@ html.m-ui #dr-log{left:0;right:0;top:0;bottom:0;width:auto;border-radius:0;z-ind
       const sp = spellRow(r), src = r.opt.src, spell = src === 'spell' || (!!sp && !src), feat = n => typeof _qpHasFeat === 'function' && _qpHasFeat(n);
       const heals = !!sp && /regains?[^.]{0,60}hit points/i.test(sp.descFull || '') && !/ damage/i.test(sp.descFull || '');
       if (!r.test && r.kind === 'damage') {
-        const low = d => d.kept && d.v !== d.die, one = d => d.kept && d.v === 1 && !d.rr1;      // a die on its highest number is never worth it
+        const low = d => d.kept, one = d => d.kept && d.v === 1 && !d.rr1;      // any die, even one on its highest number: it could still make a pair
         if (spell && !heals && hasMeta('Empowered Spell')) add('emp', 'Empowered Spell', Math.max(1, abilityMod(getAbilities().cha)), 1, low);
         if (r.opt.pierce && feat('Piercer')) add('pierce', 'Piercer', 1, 0, low);
         const again = src !== 'weapon' || r.twice ? '' : feat('Savage Attacker') ? 'Savage Attacker' : feat('Zhentarim Ruffian') ? 'Zhentarim Ruffian' : '';
@@ -82322,7 +82322,7 @@ html.m-ui #dr-log{left:0;right:0;top:0;bottom:0;width:auto;border-radius:0;z-ind
         if (src === 'unarmed' && feat('Tavern Brawler')) add('ones', 'Tavern Brawler', 99, 0, one, { act: 'ones', note: 'reroll 1s' });
         if (heals && feat('Healer')) add('ones', 'Healer', 99, 0, one, { act: 'ones', note: 'reroll 1s' });
       } else if (r.kind === 'attack' && (spell || /^spell attack$/i.test(r.label)) && hasMeta('Seeking Spell')) add('seek', 'Seeking Spell', 1, 1, d => d.die === 20 && d.kept && d.v !== 20, { note: 'if it missed' });
-      if ((parseInt((CC().resources || {}).heroic_inspiration) || 0) === 0 && (CC().customResources || []).some(x => x.id === 'heroic_inspiration')) add('insp', 'Heroic Inspiration', 1, 0, d => d.v !== d.die);
+      if ((parseInt((CC().resources || {}).heroic_inspiration) || 0) === 0 && (CC().customResources || []).some(x => x.id === 'heroic_inspiration')) add('insp', 'Heroic Inspiration', 1, 0, d => !(d.die === 20 && d.v === 20));
     } catch (e) { console.warn('[dice] rerolls', e); }
     return out;
   }
@@ -82339,7 +82339,7 @@ html.m-ui #dr-log{left:0;right:0;top:0;bottom:0;width:auto;border-radius:0;z-ind
     if (s.act === 'again') { rrAgain(r, s); return; }
     const was = armed(r), on = !(was && was.k === k); r.arm = on ? k : null; if (k === 'emp') ls(LS_EMP, on ? 'on' : null);
     // the dice may have cleared away already: put them back where they can be tapped
-    if (on && is3d() && !Dice3D.result().length) { rrThrow(r, r.dice.map(d => Object.assign({}, d, { wave: 0 })), { instant: true }); return; }
+    if (on && is3d() && (!Dice3D.result().length || Dice3D.fading())) { rrThrow(r, r.dice.map(d => Object.assign({}, d, { wave: 0 })), { instant: true }); return; }
     rrShow(r);
   }
   function rrShow(r) {
@@ -82413,7 +82413,7 @@ html.m-ui #dr-log{left:0;right:0;top:0;bottom:0;width:auto;border-radius:0;z-ind
     const box = S.where === 'panel' ? tray().getBoundingClientRect() : null, by = new Map(); Dice3D.result().forEach(x => { if (!by.has(x.key)) by.set(x.key, []); by.get(x.key).push(x); });
     hotEl.innerHTML = r.dice.filter(d => a.can(d) && by.has(d.key)).flatMap(d => by.get(d.key).map(x => {
       const R = Math.max(22, x.r * 1.12); if (box && (x.y < box.top || x.y > box.bottom)) return '';
-      return `<button type="button" data-die="${d.key}" aria-label="Reroll the d${d.die} showing ${d.v}" style="left:${x.x - R}px;top:${x.y - R}px;width:${2 * R}px;height:${2 * R}px"></button>`; })).join('');
+      return `<button type="button" data-die="${d.key}" ${d.v === d.die ? 'class="top"' : ''} aria-label="Reroll the d${d.die} showing ${d.v}" style="left:${x.x - R}px;top:${x.y - R}px;width:${2 * R}px;height:${2 * R}px"></button>`; })).join('');
   }
 
   // ── spells whose dice do something ───────────────────────────────────
