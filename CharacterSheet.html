@@ -112181,6 +112181,7 @@ ${R} .lp-hpl{display:inline-flex;align-items:center;gap:8px;font-size:14px;color
   const $ = (id) => document.getElementById(id);
   const WHY = {
     'not-yours': 'That isn\'t your token.',
+    'not-seen': 'You can\'t see that creature any more.',
     'no-token': 'Your token isn\'t on this map.',
     'no-token-there': 'Press on your token to move it.',
     'moves-off': 'The DM hasn\'t let players move tokens.',
@@ -113309,7 +113310,7 @@ ${R} .lp-hpl{display:inline-flex;align-items:center;gap:8px;font-size:14px;color
     const t = $('tl-aim-text'); if (t) t.textContent = text || '';
     const done = $('tl-aim-done'); if (done) done.style.display = TL.aiming && TL.aiming.aim && (!TL.aiming.aim.count || TL.aiming.aim.more) && TL.aiming.points.length ? '' : 'none';
   }
-  function endAim() { TL.aiming = null; TL.hover = null; showAimBar(''); draw(); }
+  function endAim() { TL.aiming = null; TL.hover = null; showAimBar(''); const c = document.getElementById('tl-canvas'); if (c && c.style.cursor === 'not-allowed') c.style.cursor = ''; draw(); }
   /** A point snapped to the grid as Combat+ snaps it: `across` an area's width in squares (odd: a square's middle, even: a corner; or as the DM set). */
   function snapAim(w, across) {
     const A = TL.aiming, sn = A && A.aim && A.aim.snap;
@@ -113330,9 +113331,27 @@ ${R} .lp-hpl{display:inline-flex;align-items:center;gap:8px;font-size:14px;color
     const ox = sn.off.x + (mid ? sn.cell / 2 : 0), oy = sn.off.y + (mid ? sn.cell / 2 : 0);
     return { x: Math.round((w.x - ox) / sn.cell) * sn.cell + ox, y: Math.round((w.y - oy) / sn.cell) * sn.cell + oy };
   }
+  /** The creature you can see at `w` (the one whose token is under it, the nearest of those), as it's drawn now; or null. */
+  function creatureAt(w) {
+    let best = null; const now = performance.now();
+    for (const t0 of TL.tokens) {
+      const p = shownAt(t0.id, now), x = p ? p.x : t0.x, y = p ? p.y : t0.y;
+      const r = (t0.s || 1) * (TL.cell || 70) / 2, d = Math.hypot(x - w.x, y - w.y);
+      if (d <= Math.max(r * 1.15, r + 6) && (!best || d / r < best.k)) best = { id: t0.id, x, y, r, k: d / r };
+    }
+    return best ? { id: best.id, x: best.x, y: best.y, r: best.r } : null;
+  }
+  /** A picked target where its creature is now (it may have moved since). */
+  function targetNow(p) {
+    if (!p || !p.id) return p;
+    const t0 = TL.tokens.find((t) => t.id === p.id); if (!t0) return null;
+    const q = shownAt(t0.id, performance.now());
+    return { id: p.id, x: q ? q.x : t0.x, y: q ? q.y : t0.y, r: (t0.s || 1) * (TL.cell || 70) / 2 };
+  }
   /** Where a click or the pointer at `w` puts the aim, as Combat+ would put it. */
   function aimAt(w) {
     const A = TL.aiming, a = A && A.aim; if (!a) return w;
+    if (a.kind === 'targets') return creatureAt(w);
     const sn = a.snap;
     if (!sn) return w;
     if (a.kind === 'area') return snapAim(w, sn.across);
@@ -113343,14 +113362,17 @@ ${R} .lp-hpl{display:inline-flex;align-items:center;gap:8px;font-size:14px;color
   }
   function aimClick(w) {
     const A = TL.aiming; if (!A || A.waiting || A.sent || !A.aim) return;
-    A.points.push(aimAt(w));
+    const at = aimAt(w);
+    // (a spell at creatures goes at one you can see: a click beside every creature picks none)
+    if (!at) { note('Click a creature you can see.'); return; }
+    A.points.push(at);
     if (A.aim.count && A.points.length >= A.aim.count && !A.aim.more) castNow();
     else { showAimBar(aimHint()); draw(); }
   }
   function castNow() {
     const A = TL.aiming; if (!A || A.sent || !A.points.length) return;
     A.sent = true; showAimBar(`${A.name}: casting…`);
-    send({ t: 'cast', key: A.key, points: A.points.map((p) => ({ x: p.x, y: p.y })) });
+    send({ t: 'cast', key: A.key, points: A.points.map((p) => (p.id ? { x: p.x, y: p.y, id: p.id } : { x: p.x, y: p.y })) });
     draw();
   }
   /** The aim, on the map: its range, and the area where the pointer is (or each point already picked). */
@@ -113365,8 +113387,15 @@ ${R} .lp-hpl{display:inline-flex;align-items:center;gap:8px;font-size:14px;color
     const shape = (w, faint) => {
       g.globalAlpha = faint ? 0.6 : 1;
       if (a.kind === 'targets') {
-        if (a.bolt) { g.beginPath(); g.moveTo(caster.x, caster.y); g.lineTo(w.x, w.y); g.stroke(); }
-        g.beginPath(); g.arc(w.x, w.y, (TL.cell || 70) * 0.55, 0, Math.PI * 2); g.stroke();
+        const t = targetNow(w); if (!t) { g.globalAlpha = 1; return; }
+        const R = (t.r || (TL.cell || 70) / 2) + 9 / z;
+        if (a.bolt) { const d = Math.hypot(t.x - caster.x, t.y - caster.y) || 1; g.beginPath(); g.moveTo(caster.x, caster.y); g.lineTo(t.x - (t.x - caster.x) / d * R, t.y - (t.y - caster.y) / d * R); g.stroke(); }
+        g.save(); g.lineWidth = 4 / z; g.shadowColor = 'rgba(0,0,0,.6)'; g.shadowBlur = 4; g.beginPath(); g.arc(t.x, t.y, R, 0, Math.PI * 2); g.stroke();
+        // (the marks of a target, at four sides of its ring)
+        for (let i = 0; i < 4; i++) { const an = i * Math.PI / 2 + Math.PI / 4; g.beginPath(); g.moveTo(t.x + Math.cos(an) * (R - 4 / z), t.y + Math.sin(an) * (R - 4 / z)); g.lineTo(t.x + Math.cos(an) * (R + 12 / z), t.y + Math.sin(an) * (R + 12 / z)); g.stroke(); }
+        g.restore();
+        // (the same creature picked more than once: how many times)
+        if (!faint) { const n = A.points.filter((q) => q.id === t.id).length; if (n > 1 && A.points.find((q) => q.id === t.id) === w) { g.fillStyle = colour; g.beginPath(); g.arc(t.x + R * 0.75, t.y - R * 0.75, 9 / z, 0, Math.PI * 2); g.fill(); g.fillStyle = '#fff'; g.font = `700 ${11 / z}px system-ui,sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(n), t.x + R * 0.75, t.y - R * 0.75); } }
       } else if (a.kind === 'aim') {
         const dir = Math.atan2(w.y - caster.y, w.x - caster.x), len = a.size * ft;
         g.beginPath();
@@ -113399,6 +113428,8 @@ ${R} .lp-hpl{display:inline-flex;align-items:center;gap:8px;font-size:14px;color
     } else {
       for (const w of A.points) shape(w, false);
       if (hov) shape(hov, true);
+      if (a.kind === 'targets' && TL.hover && !hov && !A.sent) { const c = TL.canvas || document.getElementById('tl-canvas'); if (c) c.style.cursor = 'not-allowed'; }
+      else { const c = TL.canvas || document.getElementById('tl-canvas'); if (c && c.style.cursor === 'not-allowed') c.style.cursor = ''; }
     }
     g.restore();
   }
