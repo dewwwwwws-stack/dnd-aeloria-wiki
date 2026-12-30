@@ -112182,6 +112182,8 @@ ${R} .lp-hpl{display:inline-flex;align-items:center;gap:8px;font-size:14px;color
   const WHY = {
     'not-yours': 'That isn\'t your token.',
     'not-seen': 'You can\'t see that creature any more.',
+    'not-your-area': 'You can only move areas from your own spells.',
+    'area-busy': 'The DM is moving that area.',
     'no-token': 'Your token isn\'t on this map.',
     'no-token-there': 'Press on your token to move it.',
     'moves-off': 'The DM hasn\'t let players move tokens.',
@@ -112405,7 +112407,7 @@ ${R} .lp-hpl{display:inline-flex;align-items:center;gap:8px;font-size:14px;color
       case 'tokens':
         if (!TL.scene || d.key !== TL.scene.key) return;
         glideTo(Array.isArray(d.list) ? d.list : []);
-        TL.mine = new Set(Array.isArray(d.mine) ? d.mine : []);
+        TL.mine = new Set(Array.isArray(d.mine) ? d.mine : []); TL.mineList = Array.isArray(d.mine) ? d.mine : [];
         TL.cell = Number(d.cell) || 70;
         for (const t of TL.tokens) {
           if (t.L && !TL.looks.has(t.L)) { TL.looks.set(t.L, null); send({ t: 'art?', k: t.L }); }
@@ -112421,6 +112423,7 @@ ${R} .lp-hpl{display:inline-flex;align-items:center;gap:8px;font-size:14px;color
         syncMedia();
         return draw();
       case 'refused': {
+        if (d.fx) { TL.fxDrag = null; for (const q of TL.presses.values()) if (q.mode === 'fx') q.mode = 'done'; note(WHY[d.why] || ''); draw(); return; }
         if (d.id !== undefined && TL.drag && TL.drag.id === d.id) { TL.drag = null; draw(); }
         note(WHY[d.why] || '');
         if (d.cast) endAim();
@@ -112444,7 +112447,7 @@ ${R} .lp-hpl{display:inline-flex;align-items:center;gap:8px;font-size:14px;color
         return drawActions();
       case 'roll': return showRoll(d);
       case 'nofile': { const f = TL.files.get(d.k); if (f) f.state = 'none'; return; }
-      case 'actions': TL.actions = Array.isArray(d.actions) ? d.actions : []; TL.actWhy = d.why || ''; return drawActions();
+      case 'actions': TL.actions = Array.isArray(d.actions) ? d.actions : []; TL.actWhy = d.why || ''; TL.who = Array.isArray(d.who) ? d.who : []; TL.as = d.as || ''; return drawActions();
       case 'aim': return startAim(d);
       case 'cast': { const a = TL.actions.find((x) => x.key === d.key); note(`${a ? a.name : 'Done'}${d.made ? '' : ' (nothing placed)'}`); return endAim(); }
     }
@@ -112571,7 +112574,9 @@ ${R} .lp-hpl{display:inline-flex;align-items:center;gap:8px;font-size:14px;color
     const b = $('tl-follow'); if (b) { b.textContent = TL.follow ? '📺 Following the TV' : '📺 Follow the TV'; b.classList.toggle('mod-cta', !TL.follow); }
   }
   function centreOnMe() {
-    const t = TL.tokens.find((x) => TL.mine.has(x.id)); const r = box();
+    // (your character first: their own token leads the list, before any familiar or summon)
+    const first = (TL.mineList || []).find((id) => TL.tokens.some((x) => x.id === id));
+    const t = TL.tokens.find((x) => x.id === first) || TL.tokens.find((x) => TL.mine.has(x.id)); const r = box();
     if (!t || !r || !TL.scene || !r.width) { draw(); return; }
     TL.centred = true;
     TL.cam = { x: t.x, y: t.y, z: Math.max(limits().min, Math.min(r.width, r.height) / ((TL.cell || 70) * 14)) };
@@ -113205,7 +113210,8 @@ ${R} .lp-hpl{display:inline-flex;align-items:center;gap:8px;font-size:14px;color
     }
     g.restore();
   }
-  function effect(g, e, z) {
+  function effect(g, e0, z) {
+    const D = TL.fxDrag, e = D && D.id === e0.id ? { ...e0, x: D.ox + D.dx, y: D.oy + D.dy } : e0;
     if (e.bolt && !e.file) return;
     if (animation(g, e)) return;
     if (e.bolt) return;
@@ -113263,6 +113269,19 @@ ${R} .lp-hpl{display:inline-flex;align-items:center;gap:8px;font-size:14px;color
       el.appendChild(ul);
     }
     const head = document.createElement('div'); head.className = 'tl-act-head'; head.textContent = 'Attacks & spells'; el.appendChild(head);
+    // acting as: you, or one of your creatures (a familiar, a summon): its attacks below, cast as it
+    if (TL.who && TL.who.length > 1) {
+      const row = document.createElement('div'); row.className = 'tl-who'; row.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;margin:2px 0 10px';
+      const lab = document.createElement('div'); lab.style.cssText = 'width:100%;font-size:11px;opacity:.75'; lab.textContent = 'Acting as'; row.appendChild(lab);
+      for (const w of TL.who) {
+        const b = document.createElement('button'); b.type = 'button'; b.className = 'tl-who-b'; b.dataset.id = w.id; b.textContent = w.n;
+        const on = w.id === TL.as;
+        b.style.cssText = `padding:4px 10px;border-radius:999px;font-size:12px;cursor:pointer;border:1px solid ${on ? 'var(--gold,#e8c36a)' : 'rgba(255,255,255,.25)'};background:${on ? 'rgba(232,195,106,.22)' : 'transparent'};color:inherit;${on ? 'font-weight:600' : ''}`;
+        b.addEventListener('click', () => { if (w.id === TL.as) return; endAim(); TL.as = w.id; send({ t: 'as', id: w.id }); drawActions(); });
+        row.appendChild(b);
+      }
+      el.appendChild(row);
+    }
     if (TL.actWhy || !TL.actions.length) {
       const p = document.createElement('div'); p.className = 'tl-act-empty';
       p.textContent = TL.actWhy ? (WHY[TL.actWhy] || 'Not available right now.') : 'Nothing to use from your token\'s sheet.';
@@ -113448,6 +113467,27 @@ ${R} .lp-hpl{display:inline-flex;align-items:center;gap:8px;font-size:14px;color
     }
     return best ? best.t : null;
   }
+  /** The outline of one of Combat+'s areas, as it's drawn (for finding one under a press). */
+  function areaPath(e) {
+    const P = new Path2D(), ppf = (TL.scene && TL.scene.ppf) || 14, size = (e.size || 0) * ppf, dir = e.dir || 0, x = e.x, y = e.y;
+    if (e.shape === 'cone') { const half = ((e.angle || 53.13) * Math.PI / 180) / 2; P.moveTo(x, y); P.arc(x, y, size, dir - half, dir + half); P.closePath(); }
+    else if (e.shape === 'line') { const w = (e.width || 5) * ppf / 2, nx = -Math.sin(dir) * w, ny = Math.cos(dir) * w, ex = Math.cos(dir) * size, ey = Math.sin(dir) * size; P.moveTo(x + nx, y + ny); P.lineTo(x + nx + ex, y + ny + ey); P.lineTo(x - nx + ex, y - ny + ey); P.lineTo(x - nx, y - ny); P.closePath(); }
+    else if (e.shape === 'cube') { if (e.dir) { const c = Math.cos(dir), s2 = Math.sin(dir), pt = (u, v) => [x + u * c - v * s2, y + u * s2 + v * c]; const q = [pt(0, -size / 2), pt(size, -size / 2), pt(size, size / 2), pt(0, size / 2)]; P.moveTo(...q[0]); q.slice(1).forEach((v) => P.lineTo(...v)); P.closePath(); } else P.rect(x - size / 2, y - size / 2, size, size); }
+    else if (e.square) P.rect(x - size, y - size, size * 2, size * 2);
+    else P.arc(x, y, Math.max(size, (TL.cell || 70) * 0.4), 0, Math.PI * 2);
+    return P;
+  }
+  /** An area of your own spell under a page point, that you may move (a lasting one, not on a token, not a wall), smallest first. */
+  function myAreaAt(px, py) {
+    if (!TL.cam || !TL.fx || !TL.fx.length) return null;
+    const w = toWorld(px, py), hit = (TL.hitG || (TL.hitG = document.createElement('canvas').getContext('2d')));
+    let best = null;
+    for (const e of TL.fx) {
+      if (!e.mv || !TL.mine.has(e.mv)) continue;
+      if (hit.isPointInPath(areaPath(e), w.x, w.y) && (!best || (e.size || 0) < (best.size || 0))) best = e;
+    }
+    return best;
+  }
   function bindInput(c) {
     c.addEventListener('pointerdown', (e) => {
       if (!TL.cam) return;
@@ -113463,6 +113503,15 @@ ${R} .lp-hpl{display:inline-flex;align-items:center;gap:8px;font-size:14px;color
       TL.presses.set(e.pointerId, press);
       if (TL.presses.size >= 2) { for (const q of TL.presses.values()) if (q.mode === 'drag') endDrag(q, 'cancel'); TL.pinch = null; return; }
       const mine = e.button === 0 ? myTokenAt(e.clientX, e.clientY) : null;
+      const area = !mine && e.button === 0 && TL.dc && TL.dc.readyState === 'open' ? myAreaAt(e.clientX, e.clientY) : null;
+      if (area) {
+        // an area of your own spell (Moonbeam): the DM's computer moves it as Combat+ does; here it follows meanwhile
+        const w = toWorld(e.clientX, e.clientY);
+        press.mode = 'fx'; press.fx = area.id;
+        TL.fxDrag = { id: area.id, ox: area.x, oy: area.y, sx: w.x, sy: w.y, dx: 0, dy: 0 };
+        send({ t: 'fxdown', id: area.id, x: w.x, y: w.y });
+        return;
+      }
       if (mine && TL.dc && TL.dc.readyState === 'open') {
         // your token: Atlas on the DM's computer takes the drag, by its rules; here it follows the pointer meanwhile
         const id = (TL.nextId = ((TL.nextId || 0) % 15) + 1);
@@ -113482,6 +113531,13 @@ ${R} .lp-hpl{display:inline-flex;align-items:center;gap:8px;font-size:14px;color
       press.x = e.clientX; press.y = e.clientY;
       if (TL.presses.size >= 2) { pinch(); return; }
       if (press.mode === 'pan') { if (Math.abs(dx) + Math.abs(dy) > 0) lookAround(); TL.cam.x -= dx / TL.cam.z; TL.cam.y -= dy / TL.cam.z; clampCam(); draw(); return; }
+      if (press.mode === 'fx') {
+        const w = toWorld(e.clientX, e.clientY);
+        if (TL.fxDrag && TL.fxDrag.id === press.fx) { TL.fxDrag.dx = w.x - TL.fxDrag.sx; TL.fxDrag.dy = w.y - TL.fxDrag.sy; draw(); }
+        const now = performance.now(); if (now - last < 33) return; last = now;
+        send({ t: 'fxmove', x: w.x, y: w.y });
+        return;
+      }
       if (press.mode === 'drag') {
         const w = toWorld(e.clientX, e.clientY);
         if (TL.drag && TL.drag.id === press.id) { TL.drag.at = { x: w.x + press.grab.x, y: w.y + press.grab.y }; draw(); }
@@ -113494,6 +113550,13 @@ ${R} .lp-hpl{display:inline-flex;align-items:center;gap:8px;font-size:14px;color
       if (!press) return;
       TL.presses.delete(e.pointerId); TL.pinch = null;
       if (press.mode === 'drag') endDrag(press, type, toWorld(e.clientX, e.clientY));
+      if (press.mode === 'fx') {
+        press.mode = 'done';
+        const w = toWorld(e.clientX, e.clientY);
+        send(type === 'up' ? { t: 'fxup', x: w.x, y: w.y } : { t: 'fxcancel' });
+        // (shown where it was let go until the DM's computer says where it settled)
+        const id = press.fx; setTimeout(() => { if (TL.fxDrag && TL.fxDrag.id === id) { TL.fxDrag = null; draw(); } }, 700);
+      }
     };
     c.addEventListener('pointerup', end('up'));
     c.addEventListener('pointercancel', end('cancel'));
