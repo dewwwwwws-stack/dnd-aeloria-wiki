@@ -112942,6 +112942,7 @@ if (window._parkable) { _parkable(); for (const n of ['switchPage', 'mView']) { 
     'not-seen': 'You can\'t see that creature any more.',
     'not-your-area': 'You can only move areas from your own spells.',
     'area-busy': 'The DM is moving that area.',
+    'not-yours-to-end': 'That isn\'t yours to end any more.',
     'no-token': 'Your token isn\'t on this map.',
     'no-token-there': 'Press on your token to move it.',
     'moves-off': 'The DM hasn\'t let players move tokens.',
@@ -113181,6 +113182,7 @@ if (window._parkable) { _parkable(); for (const n of ['switchPage', 'mView']) { 
         syncMedia();
         return draw();
       case 'refused': {
+        if (d.yours) { note(WHY[d.why] || ''); drawActions(); return; }
         if (d.fx) { TL.fxDrag = null; for (const q of TL.presses.values()) if (q.mode === 'fx') q.mode = 'done'; note(WHY[d.why] || ''); draw(); return; }
         if (d.id !== undefined && TL.drag && TL.drag.id === d.id) { TL.drag = null; draw(); }
         note(WHY[d.why] || '');
@@ -113198,13 +113200,20 @@ if (window._parkable) { _parkable(); for (const n of ['switchPage', 'mView']) { 
         const now = TL.turns && TL.turns.list ? (TL.turns.list.find((e) => e.a) || null) : null;
         if (now && (!before || before.id !== now.id || (TL.turns.round !== (TL.turnsRound || 0) && before.id === now.id))) {
           if (now.tok) { TL.flash = { tok: now.tok, t0: performance.now() }; animate(); }
-          showBanner(now.mine ? 'Your turn' : `${now.n}'s turn`);
+          const own = (TL.mineList || [])[0];
+          showBanner(now.mine ? (now.tok && own && now.tok !== own ? `${now.n}'s turn (yours)` : 'Your turn') : `${now.n}'s turn`);
+          // (on one of your creatures' turns, the list acts as it; on your own, as you again)
+          if (now.mine && TL.who && TL.who.length > 1) {
+            const pick = TL.who.find((w) => w.id === now.tok) || (now.tok === own ? TL.who.find((w) => w.me) : null);
+            if (pick && pick.id !== TL.as && !TL.aiming) { TL.as = pick.id; send({ t: 'as', id: pick.id }); drawActions(); }
+          }
         }
         TL.turnsRound = TL.turns ? TL.turns.round : 0;
       }         for (const e of (TL.turns && TL.turns.list) || []) if (e.img && !TL.art.has(e.img)) { TL.art.set(e.img, null); send({ t: 'art?', k: e.img }); }
         return drawActions();
       case 'roll': return showRoll(d);
       case 'nofile': { const f = TL.files.get(d.k); if (f) f.state = 'none'; return; }
+      case 'yours': TL.yours = Array.isArray(d.list) ? d.list : []; return drawActions();
       case 'actions': TL.actions = Array.isArray(d.actions) ? d.actions : []; TL.actWhy = d.why || ''; TL.who = Array.isArray(d.who) ? d.who : []; TL.as = d.as || ''; return drawActions();
       case 'aim': return startAim(d);
       case 'cast': { const a = TL.actions.find((x) => x.key === d.key); note(`${a ? a.name : 'Done'}${d.made ? '' : ' (nothing placed)'}`); return endAim(); }
@@ -113833,7 +113842,7 @@ if (window._parkable) { _parkable(); for (const n of ['switchPage', 'mView']) { 
   }
   /** A token's picture in grey, for a downed creature (made once). */
   function greyLook(key, img) {
-    const k = key + ':grey'; let c = TL.tinted.get(k); if (c) return c;
+    const k = key + '|grey'; let c = TL.tinted.get(k); if (c) return c;
     c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
     const g = c.getContext('2d');
     if ('filter' in g) { g.filter = 'grayscale(1)'; g.drawImage(img, 0, 0); g.filter = 'none'; } else g.drawImage(img, 0, 0);
@@ -113866,7 +113875,7 @@ if (window._parkable) { _parkable(); for (const n of ['switchPage', 'mView']) { 
     const look = t.L ? TL.looks.get(t.L) : null;
     if (look) {
       const src = t.u && t.u.down ? greyLook(t.L, look.img) : look.img;
-      const img = shade ? litLook(t.L + (t.u && t.u.down ? ':down' : ''), src, shade) : src;
+      const img = shade ? litLook(t.L + (t.u && t.u.down ? '|down' : ''), src, shade) : src;
       g.drawImage(img, t.x - look.cx, t.y - look.cy, look.w, look.h);
       return;
     }
@@ -114039,6 +114048,29 @@ if (window._parkable) { _parkable(); for (const n of ['switchPage', 'mView']) { 
         row.appendChild(b);
       }
       el.appendChild(row);
+    }
+    // your lasting spells and your summons: end or dismiss them (a second tap makes sure)
+    if (TL.yours && TL.yours.length) {
+      const box = document.createElement('div'); box.className = 'tl-yours'; box.style.cssText = 'margin:2px 0 12px';
+      const lab = document.createElement('div'); lab.style.cssText = 'font-size:max(11px,var(--fmin,0px));opacity:.75;margin-bottom:4px'; lab.textContent = 'Yours'; box.appendChild(lab);
+      for (const y of TL.yours) {
+        const row = document.createElement('div'); row.style.cssText = 'display:flex;align-items:center;gap:8px;padding:3px 0';
+        const n = document.createElement('span'); n.style.cssText = 'flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap'; n.textContent = y.n;
+        const b = document.createElement('button'); b.type = 'button'; b.className = 'tl-end'; b.dataset.id = y.id;
+        const label = y.k === 'summon' ? 'Dismiss' : 'End';
+        b.textContent = label; b.style.cssText = 'padding:3px 10px;border-radius:6px;font-size:max(12px,var(--fmin,0px));cursor:pointer;border:1px solid rgba(255,255,255,.25);background:transparent;color:inherit';
+        // (asked once: kept through the list being drawn again, for three seconds)
+        const armedNow = () => TL.armed && TL.armed.id === y.id && Date.now() - TL.armed.at < 3000;
+        const look = () => { const on = armedNow(); b.textContent = on ? label + '?' : label; b.style.borderColor = on ? '#e06a5a' : 'rgba(255,255,255,.25)'; b.style.color = on ? '#ffb3a8' : 'inherit'; };
+        look();
+        b.addEventListener('click', () => {
+          if (!armedNow()) { TL.armed = { id: y.id, at: Date.now() }; look(); setTimeout(look, 3050); return; }
+          TL.armed = null; b.disabled = true; b.textContent = '…';
+          send({ t: y.k === 'summon' ? 'dismiss' : 'end', id: y.id });
+        });
+        row.appendChild(n); row.appendChild(b); box.appendChild(row);
+      }
+      el.appendChild(box);
     }
     if (TL.actWhy || !TL.actions.length) {
       const p = document.createElement('div'); p.className = 'tl-act-empty';
@@ -114284,6 +114316,8 @@ if (window._parkable) { _parkable(); for (const n of ['switchPage', 'mView']) { 
     c.addEventListener('pointermove', (e) => {
       if (TL.aiming) { TL.hover = { x: e.clientX, y: e.clientY }; draw(); }
       const press = TL.presses.get(e.pointerId);
+      // (over a token or spell area you can move: the hand says so)
+      if (!press && !TL.aiming && e.pointerType === 'mouse') { const can = !!(myTokenAt(e.clientX, e.clientY) || myAreaAt(e.clientX, e.clientY)); if (c.style.cursor !== (can ? 'grab' : '') && c.style.cursor !== 'not-allowed') c.style.cursor = can ? 'grab' : ''; }
       if (!press) return;
       const dx = e.clientX - press.x, dy = e.clientY - press.y;
       press.x = e.clientX; press.y = e.clientY;
@@ -114311,7 +114345,9 @@ if (window._parkable) { _parkable(); for (const n of ['switchPage', 'mView']) { 
       if (press.mode === 'fx') {
         press.mode = 'done';
         const w = toWorld(e.clientX, e.clientY);
-        send(type === 'up' ? { t: 'fxup', x: w.x, y: w.y } : { t: 'fxcancel' });
+        // (a tap on your area, hardly moved, leaves it be)
+        const moved = TL.fxDrag && TL.fxDrag.id === press.fx ? Math.hypot(TL.fxDrag.dx, TL.fxDrag.dy) * (TL.cam ? TL.cam.z : 1) : 0;
+        send(type === 'up' && moved >= 8 ? { t: 'fxup', x: w.x, y: w.y } : { t: 'fxcancel' });
         // (shown where it was let go until the DM's computer says where it settled)
         const id = press.fx; setTimeout(() => { if (TL.fxDrag && TL.fxDrag.id === id) { TL.fxDrag = null; draw(); } }, 700);
       }
