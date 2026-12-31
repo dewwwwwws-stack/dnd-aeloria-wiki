@@ -643,7 +643,16 @@ function relay(w) {
   return w;
 }
 
-let WORLD = relay(ST.world() || { order: [], maps: {} });
+// Dorenia's scale. From the top of Syldran to the foot of the Ranges of Tamün is as far as Naples to the tip of Denmark: 1178 miles, 392.67 hexes.
+// Maps still on the first scale (16 px a hex, taken from the hexes painted on the picture) are moved to it once. A scale set by hand is left alone.
+function rescale(w) {
+  const m = w && w.maps && w.maps.dorenia, c = m && m.calibration; if (!c || m.w !== 4000 || Math.abs(c.pixPerHex - 16.000138888) > 1e-4) return w;
+  const f = c.pixPerHex / 9.8306, x = v => Math.round(v * f * 10) / 10;
+  m.calibration = { p1: { lat: 3662, lng: 979 }, p2: { lat: 0, lng: 2200 }, hexes: 392.667, pixPerHex: 9.8306 };
+  (m.routes || []).forEach(r => { if (r.dist) r.dist = { hexes: x(r.dist.hexes), miles: x(r.dist.miles), km: x(r.dist.km) }; });
+  return w;
+}
+let WORLD = rescale(relay(ST.world() || { order: [], maps: {} }));
 let MID = null, M = null;
 let mode = 'view';
 let viewVis = {};
@@ -2122,7 +2131,7 @@ function showMap(id, nav) {
 }
 // the sheet gives new data (DM saved elsewhere, a player's party moved)
 window.MAP_reload = world => {
-  WORLD = relay(world || ST.world());
+  WORLD = rescale(relay(world || ST.world()));
   loadPins(); loadMembers();
   if (!WORLD.maps[MID]) { showMap(WORLD.order[0]); return; }
   M = WORLD.maps[MID]; drawAll(); renderSide(); TV.again();   // a card on the TV goes when its place is hidden
@@ -2448,7 +2457,8 @@ const LAY = (() => {
   const KINDS = () => [
     ['places', 'Places', true, (M.markers || []).length], [names(), 'Place names', V3.on, (M.markers || []).length], ['routes', 'Paths', true, (M.routes || []).length],
     ['regions', 'Regions', false, (M.regions || []).length], ['rnames', 'Region names', V3.on, (M.regions || []).length], ['flags', 'Flags', true, (M.regions || []).some(r => r.flag)],
-    ['fronts', 'Wars', true, (M.regions || []).some(r => r.occ || r.con || (r.war || []).length)], ['parties', 'Parties', true, P().length], ['pins', 'Pins', true, PINS.some(p => p.map === MID) || ST.canPin], ['labels', 'Labels', true, (M.annotations || []).length]
+    ['fronts', 'Wars', true, (M.regions || []).some(r => r.occ || r.con || (r.war || []).length)], ['parties', 'Parties', true, P().length], ['pins', 'Pins', true, PINS.some(p => p.map === MID) || ST.canPin], ['labels', 'Labels', true, (M.annotations || []).length],
+    ['hex', 'Hex grid', true, V3.on && MID === 'dorenia' && !!M.calibration]   // 3-mile hexes over the 3D land, at the map's own scale
   ].filter(k => k[3]);
   const on = (k, d) => lv(k, d);
   const sw = (k, t, d, x = '', cls = '', pre = '') => `<div class="lr ${on(k, d) ? '' : 'off'} ${cls}" role="switch" tabindex="0" aria-checked="${!!on(k, d)}" data-act="lv" data-k="${esc(k)}"${d === undefined ? '' : ` data-d="${d}"`}>${pre}<span class="ln">${t}</span>${x}${swHTML(on(k, d))}</div>`;
@@ -2477,15 +2487,15 @@ const LAY = (() => {
     return h;
   }
   // everything as it is set now
-  function all() { const o = {}; ['places', 'routes', 'parties', 'regions'].flatMap(keysOf).concat(['places', 'routes', 'regions', 'rnames', 'flags', 'fronts', 'parties', 'pins', 'labels', 'names', 'names3'].map(k => [k, ({ regions: false, rnames: V3.on, names: false, names3: true })[k] ?? true])).forEach(([k, d]) => { o[k] = !!on(k, d); }); return o; }
+  function all() { const o = {}; ['places', 'routes', 'parties', 'regions'].flatMap(keysOf).concat(['places', 'routes', 'regions', 'rnames', 'flags', 'fronts', 'parties', 'pins', 'labels', 'hex', 'names', 'names3'].map(k => [k, ({ regions: false, rnames: V3.on, names: false, names3: true })[k] ?? true])).forEach(([k, d]) => { o[k] = !!on(k, d); }); return o; }
   const redo = () => { lsSet(KEYP + 'vis_' + MID, viewVis); closePop(); drawAll(); renderSide(); renderTools(); };
   const put = (ks, v) => ks.forEach(k => { viewVis[k] = v; });
   function preset(v) {
     const all = ['places', 'routes', 'parties', 'regions'].flatMap(g => keysOf(g).map(k => k[0]));
     if (v === 'reset') viewVis = {};
     else {
-      const w = { all: ['places', 'routes', 'regions', 'rnames', 'flags', 'fronts', 'parties', 'pins', 'labels'], travel: ['places', 'names', 'names3', 'routes', 'parties', 'pins', 'labels'], political: ['regions', 'rnames', 'flags', 'fronts', 'labels'], clean: [] }[v];
-      put(all, true); ['places', 'names', 'names3', 'routes', 'regions', 'rnames', 'flags', 'fronts', 'parties', 'pins', 'labels'].forEach(k => { viewVis[k] = w.includes(k); });
+      const w = { all: ['places', 'routes', 'regions', 'rnames', 'flags', 'fronts', 'parties', 'pins', 'labels', 'hex'], travel: ['places', 'names', 'names3', 'routes', 'parties', 'pins', 'labels', 'hex'], political: ['regions', 'rnames', 'flags', 'fronts', 'labels'], clean: [] }[v];
+      put(all, true); ['places', 'names', 'names3', 'routes', 'regions', 'rnames', 'flags', 'fronts', 'parties', 'pins', 'labels', 'hex'].forEach(k => { viewVis[k] = w.includes(k); });
       if (v === 'all') { viewVis.names3 = true; delete viewVis.names; }
     }
     redo();
@@ -2630,7 +2640,7 @@ const V3 = (() => {
     if (/\b(mk|lbl|tok)\b/.test(a.el.className)) a.el.classList.toggle('beh', !seen(x, h, y));
   }
   function apply() {
-    if (!on) return; pr.r = vr(); if (!pr.r.width) return; if (E.names && MID === 'aeloria') E.names(lv('names3', true), TV.k);
+    if (!on) return; pr.r = vr(); if (!pr.r.width) return; if (E.names && MID === 'aeloria') E.names(lv('names3', true), TV.k); if (E.hex) E.hex(HEXW());
     E.sync(); VP._.anchors.forEach(a => { if (!a.el.isConnected) VP._.anchors.delete(a); else place(a); });
     VP._.fire('view', {}); needle();
     if (!raf) raf = requestAnimationFrame(() => { raf = 0; lines(); });
@@ -2695,8 +2705,10 @@ const V3 = (() => {
   const flagUrl = u => String(u).replace(/^https:\/\/github\.com\/([^/]+\/[^/]+)\/(?:blob|raw)\/([^?]+).*$/, 'https://raw.githubusercontent.com/$1/$2');
   function flag(u) { if (!flags.has(u)) { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => { i.ok = true; drapeKey = ''; drape(); }; i.src = flagUrl(u); flags.set(u, i); } return flags.get(u); }
   function drape() { clearTimeout(drapeT); drapeT = setTimeout(drapeNow, 60); }
+  const HEXW = () => MID === 'dorenia' && M.calibration && lv('hex', true) ? M.calibration.pixPerHex * k : 0;
   function drapeNow() {
     if (!on) return;
+    if (E.hex) E.hex(HEXW());
     const show = regionsOn() && !E.isUnder, all = (M.regions || []).filter(r => r.points && r.points.length > 2), R = show ? all.filter(regShown) : [], O = E.isUnder || !(lv('fronts', true) || mode === 'take') ? [] : all.filter(r => r.occ || r.con), fl = lv('flags', true), key = JSON.stringify([fl, R.map(r => [r.points, r.extra, r.color, r.flag, r.flag && !!flag(r.flag).ok, hidOf(r, null)]), O.map(r => [r.occ, r.con, r.color])]);
     if (key === drapeKey) return; drapeKey = key;
     if (!R.length && !O.length) { E.drape(null); return; }
