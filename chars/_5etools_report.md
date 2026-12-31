@@ -1,8 +1,8 @@
-# 5e.tools sync — 2026-12-28
+# 5e.tools sync — 2026-12-31
 
 **5 magic items, 0 gear, 0 valuables, 0 mounts/vehicles, 0 weapons, 0 armour** on top of the sheet as last built.
 
-From: 5etools-src 0f39b69 2026-12-25, homebrew 3dab1a7 2026-12-25, unearthed-arcana 1b8d635 2026-12-10
+From: 5etools-src 0f39b69 2026-12-25, homebrew 3dca782 2026-12-29, unearthed-arcana 1b8d635 2026-12-10
 
 ## What changed
 
@@ -10,7 +10,7 @@ Nothing new since the last sync.
 
 ## Bestiary
 
-5,475 creatures from 152 books. Changed books: ABH, AU, AUD, BndD-2609, BndD-2610, BndD-2611, CoA, FRAiF, IDRotF, JttRC, MM'25, MTF, PL, RHW, SKT, WDMM, WoW, WttHC
+5,475 creatures from 152 books. Nothing changed since the last sync.
 
 ## Homebrew
 
