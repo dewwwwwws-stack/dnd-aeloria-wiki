@@ -71306,8 +71306,10 @@ function pdfDownload(bytes, filename) {
 // tab that has simply been open since before the last commit).
 //   - On opening: if the server has a newer copy, refresh the browser cache
 //     and reload straight away (nothing has been typed yet).
-//   - Later (tab refocused, page restored, every 10 min): show a banner
-//     with a Reload button, which saves any pending changes first.
+//   - Later (tab refocused, page restored, every 10 min): offer it in a
+//     banner with a Reload button, which saves any pending changes first.
+//     At most once a day on a device, and never twice for one version: the
+//     next opening picks it up anyway, so nobody is asked again and again.
 // Only runs over http(s) - local/Obsidian copies are left alone.
 // ═══════════════════════════════════════════════════════════════════════
 (function () {
@@ -71315,7 +71317,21 @@ function pdfDownload(bytes, filename) {
   const PAGE_URL = location.href.split('#')[0];
   const RUNNING = Date.parse(document.lastModified) || 0;
   const GUARD_KEY = 'cs-update-reloaded-for';
+  const ASKED_KEY = 'cs-update-asked', DAY = 24 * 60 * 60 * 1000;
+  // Servers that hold one publish can stamp it a little apart; that is not a newer version.
+  const SLACK = 2 * 60 * 1000;
   let bannerShown = false, checking = false;
+
+  const reloadedFor = () => { try { return +sessionStorage.getItem(GUARD_KEY) || 0; } catch (e) { return 0; } };
+  function mayAsk(stamp) {
+    let a = null;
+    for (const s of ['localStorage', 'sessionStorage']) { try { const v = JSON.parse(window[s].getItem(ASKED_KEY)); if (v && (!a || v.at > a.at)) a = v; } catch (e) {} }
+    return !a || (Date.now() - a.at > DAY && stamp > a.stamp + SLACK);
+  }
+  function noteAsked(stamp) {
+    const v = JSON.stringify({ at: Date.now(), stamp });
+    try { localStorage.setItem(ASKED_KEY, v); } catch (e) { try { sessionStorage.setItem(ASKED_KEY, v); } catch (e2) {} }
+  }
 
   async function latestModified() {
     const r = await fetch(PAGE_URL, { method: 'HEAD', cache: 'no-store' });
@@ -71345,7 +71361,7 @@ function pdfDownload(bytes, filename) {
 
   function showBanner(stamp) {
     if (bannerShown) return;
-    bannerShown = true;
+    bannerShown = true; noteAsked(stamp);
     const bar = document.createElement('div');
     bar.id = 'update-banner';
     bar.setAttribute('role', 'status');
@@ -71356,7 +71372,7 @@ function pdfDownload(bytes, filename) {
       '<button id="update-banner-btn" class="tbtn" style="border-color:var(--accent,#a875e8);color:var(--accent,#a875e8);white-space:nowrap">Reload now</button>' +
       '<span title="Dismiss" style="cursor:pointer;color:var(--text3,#888);font-size:max(14px,var(--fmin,0px));padding:0 2px">\u2715</span>';
     bar.querySelector('#update-banner-btn').onclick = () => saveThenReload(stamp);
-    bar.lastElementChild.onclick = () => { bar.remove(); };     // stays dismissed until the next check finds it again
+    bar.lastElementChild.onclick = () => { bar.remove(); };     // and it stays dismissed
     document.body.appendChild(bar);
   }
 
@@ -71365,12 +71381,12 @@ function pdfDownload(bytes, filename) {
     checking = true;
     try {
       const latest = await latestModified();
-      if (!latest || !RUNNING || latest <= RUNNING + 1000) return;
-      let guard = 0; try { guard = +sessionStorage.getItem(GUARD_KEY) || 0; } catch (e) {}
-      // Reload automatically only once per new version: if the CDN is still
-      // handing out the old copy, a loop would never end - fall back to the banner.
-      if (onOpen && guard !== latest && !currentChar) { reloadToLatest(latest); return; }
-      showBanner(latest);
+      if (!latest || !RUNNING || latest <= RUNNING + SLACK) return;
+      // Already reloaded for this one and still on the old copy: the server is
+      // still handing that out, and asking again would not help.
+      if (latest <= reloadedFor() + SLACK) return;
+      if (onOpen) { if (!currentChar) reloadToLatest(latest); return; }
+      if (mayAsk(latest)) showBanner(latest);
     } catch (e) {
       // offline / blocked - nothing to do
     } finally { checking = false; }
